@@ -1,0 +1,34 @@
+{
+  "name": "sniffcast-monorepo",
+  "private": true,
+  "packageManager": "pnpm@12.26.0",
+  "scripts": {
+    "dev": "pnpm --parallel --filter @sniffcast/extension --filter @sniffcast/gateway dev",
+    "dev:ext": "pnpm --filter @sniffcast/extension dev",
+    "dev:gateway": "pnpm --filter @sniffcast/gateway dev",
+    "start": "pnpm --filter @sniffcast/gateway start",
+    "start:gateway": "pnpm --filter @sniffcast/gateway start",
+    "setup:gateway": "pnpm --filter @sniffcast/gateway setup",
+    "build": "pnpm --filter @sniffcast/extension build",
+    "build:ext": "pnpm --filter @sniffcast/extension build",
+    "zip:ext": "pnpm --filter @sniffcast/extension zip",
+    "lint": "pnpm run lint:web && pnpm run lint:gateway",
+    "lint:web": "eslint . --max-warnings 0",
+    "lint:gateway": "pnpm --filter @sniffcast/gateway lint",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "typecheck:web": "pnpm --filter @sniffcast/shared --filter @sniffcast/extension typecheck",
+    "typecheck:gateway": "pnpm --filter @sniffcast/gateway typecheck",
+    "check": "pnpm run lint && pnpm run typecheck && pnpm run test",
+    "test": "pnpm run test:gateway && pnpm run test:ext",
+    "test:gateway": "pnpm --filter @sniffcast/gateway test",
+    "test:ext": "node --test apps/extension/tests/sniffer.test.mjs apps/extension/tests/remoteSessions.test.mjs",
+    "probe:tv": "pnpm --filter @sniffcast/gateway probe"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.0",
+    "typescript-eslint": "^8.75.0"
+  }
+}

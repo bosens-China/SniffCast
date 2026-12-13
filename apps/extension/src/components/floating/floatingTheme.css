@@ -1,0 +1,354 @@
+/* SniffCast Floating Remote — Theme tokens, host isolation, shell & header */
+
+:host {
+  all: initial !important;
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  z-index: 2147483647 !important;
+  pointer-events: none !important;
+  display: block !important;
+  overflow: visible !important;
+  color-scheme: light dark !important;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  pointer-events: none;
+}
+
+.sc-mount-node {
+  pointer-events: none;
+}
+
+.sc-root {
+  --sc-font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
+  --sc-surface: rgba(255, 255, 255, 0.94);
+  --sc-surface-elevated: rgba(248, 250, 252, 0.92);
+  --sc-fg: #141926;
+  --sc-muted-fg: #606c82;
+  --sc-secondary: rgba(15, 23, 42, 0.06);
+  --sc-secondary-hover: rgba(15, 23, 42, 0.11);
+  --sc-secondary-active: rgba(15, 23, 42, 0.16);
+  --sc-border: rgba(15, 23, 42, 0.11);
+  --sc-divider: rgba(15, 23, 42, 0.08);
+  --sc-primary: #1a7bf0;
+  --sc-primary-hover: #1368d2;
+  --sc-primary-fg: #ffffff;
+  --sc-primary-soft: rgba(26, 123, 240, 0.12);
+  --sc-destructive: #dc2626;
+  --sc-destructive-bg: rgba(220, 38, 38, 0.1);
+  --sc-destructive-hover: rgba(220, 38, 38, 0.18);
+  --sc-success: #059669;
+  --sc-success-dot: #10b981;
+  --sc-success-bg: rgba(16, 185, 129, 0.12);
+  --sc-warning: #d97706;
+  --sc-warning-dot: #f59e0b;
+  --sc-warning-bg: rgba(245, 158, 11, 0.14);
+  --sc-warning-border: rgba(217, 119, 6, 0.24);
+  --sc-warning-text: #92400e;
+  --sc-neutral-dot: #64748b;
+  --sc-track: rgba(15, 23, 42, 0.13);
+  --sc-thumb-bg: #ffffff;
+  --sc-thumb-ring: rgba(26, 123, 240, 0.25);
+  --sc-shadow: 0 14px 36px -6px rgba(15, 23, 42, 0.22),
+    0 4px 14px -2px rgba(15, 23, 42, 0.1),
+    0 0 0 1px rgba(15, 23, 42, 0.07);
+  --sc-pill-shadow: 0 10px 28px -6px rgba(15, 23, 42, 0.24),
+    0 3px 10px -2px rgba(15, 23, 42, 0.12),
+    0 0 0 1px rgba(15, 23, 42, 0.08);
+
+  font-family: var(--sc-font);
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--sc-fg);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+.sc-root.dark {
+  --sc-surface: rgba(23, 27, 38, 0.93);
+  --sc-surface-elevated: rgba(31, 37, 52, 0.9);
+  --sc-fg: #f1f5f9;
+  --sc-muted-fg: #94a3b8;
+  --sc-secondary: rgba(255, 255, 255, 0.08);
+  --sc-secondary-hover: rgba(255, 255, 255, 0.14);
+  --sc-secondary-active: rgba(255, 255, 255, 0.2);
+  --sc-border: rgba(255, 255, 255, 0.12);
+  --sc-divider: rgba(255, 255, 255, 0.09);
+  --sc-primary: #38bdf8;
+  --sc-primary-hover: #58c8fa;
+  --sc-primary-fg: #0b1320;
+  --sc-primary-soft: rgba(56, 189, 248, 0.15);
+  --sc-destructive: #f87171;
+  --sc-destructive-bg: rgba(248, 113, 113, 0.14);
+  --sc-destructive-hover: rgba(248, 113, 113, 0.24);
+  --sc-success: #34d399;
+  --sc-success-dot: #34d399;
+  --sc-success-bg: rgba(52, 211, 153, 0.15);
+  --sc-warning: #fbbf24;
+  --sc-warning-dot: #fbbf24;
+  --sc-warning-bg: rgba(251, 191, 36, 0.15);
+  --sc-warning-border: rgba(251, 191, 36, 0.26);
+  --sc-warning-text: #fde68a;
+  --sc-neutral-dot: #94a3b8;
+  --sc-track: rgba(255, 255, 255, 0.17);
+  --sc-thumb-bg: #f8fafc;
+  --sc-thumb-ring: rgba(56, 189, 248, 0.35);
+  --sc-shadow: 0 18px 44px -8px rgba(0, 0, 0, 0.62),
+    0 6px 18px -4px rgba(0, 0, 0, 0.44),
+    0 0 0 1px rgba(255, 255, 255, 0.09);
+  --sc-pill-shadow: 0 12px 32px -6px rgba(0, 0, 0, 0.58),
+    0 4px 12px -2px rgba(0, 0, 0, 0.4),
+    0 0 0 1px rgba(255, 255, 255, 0.11);
+}
+
+.sc-root *,
+.sc-root *::before,
+.sc-root *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+.sc-overlay-root {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.sc-floating-shell {
+  position: fixed;
+  pointer-events: auto;
+  user-select: none;
+  -webkit-user-select: none;
+  animation: sc-pop-in 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sc-floating-shell.is-dragging {
+  transition: none !important;
+}
+
+@keyframes sc-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes sc-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.82);
+  }
+}
+
+.sc-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--sc-fg);
+  font-family: var(--sc-font);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  cursor: pointer;
+  border-radius: 8px;
+  transition: background-color 140ms ease, color 140ms ease,
+    transform 100ms ease, box-shadow 140ms ease, opacity 140ms ease;
+  outline: none;
+  flex-shrink: 0;
+}
+
+.sc-btn:focus-visible {
+  box-shadow: 0 0 0 2px var(--sc-primary);
+}
+
+.sc-btn:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.sc-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.sc-icon-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  color: var(--sc-muted-fg);
+}
+
+.sc-icon-btn:hover:not(:disabled) {
+  background-color: var(--sc-secondary);
+  color: var(--sc-fg);
+}
+
+.sc-icon-btn.sc-close-btn:hover:not(:disabled) {
+  background-color: var(--sc-destructive-bg);
+  color: var(--sc-destructive);
+}
+
+.sc-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.sc-dot.playing {
+  background-color: var(--sc-success-dot);
+  box-shadow: 0 0 0 2px var(--sc-success-bg);
+  animation: sc-pulse 1.8s ease-in-out infinite;
+}
+
+.sc-dot.paused {
+  background-color: var(--sc-warning-dot);
+  box-shadow: 0 0 0 2px var(--sc-warning-bg);
+}
+
+.sc-dot.buffering {
+  background-color: var(--sc-warning-dot);
+  box-shadow: 0 0 0 2px var(--sc-warning-bg);
+  animation: sc-pulse 1s ease-in-out infinite;
+}
+
+.sc-dot.offline {
+  background-color: var(--sc-destructive);
+  box-shadow: 0 0 0 2px var(--sc-destructive-bg);
+}
+
+.sc-dot.idle {
+  background-color: var(--sc-neutral-dot);
+}
+
+.sc-card {
+  width: 316px;
+  background-color: var(--sc-surface);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid var(--sc-border);
+  border-radius: 16px;
+  box-shadow: var(--sc-shadow);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.sc-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 10px 8px 12px;
+  border-bottom: 1px solid var(--sc-divider);
+  cursor: grab;
+  touch-action: none;
+}
+
+.sc-floating-shell.is-dragging .sc-header,
+.sc-floating-shell.is-dragging .sc-pill {
+  cursor: grabbing;
+}
+
+.sc-header-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
+.sc-grip {
+  color: var(--sc-muted-fg);
+  opacity: 0.55;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.sc-tv-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 122px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background-color: var(--sc-secondary);
+  color: var(--sc-fg);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sc-tv-pill-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sc-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.sc-status-badge.playing {
+  background-color: var(--sc-success-bg);
+  color: var(--sc-success);
+}
+
+.sc-status-badge.paused,
+.sc-status-badge.buffering {
+  background-color: var(--sc-warning-bg);
+  color: var(--sc-warning);
+}
+
+.sc-status-badge.offline {
+  background-color: var(--sc-destructive-bg);
+  color: var(--sc-destructive);
+}
+
+.sc-status-badge.idle {
+  background-color: var(--sc-secondary);
+  color: var(--sc-muted-fg);
+}
+
+.sc-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}

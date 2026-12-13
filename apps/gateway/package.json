@@ -1,0 +1,15 @@
+{
+  "name": "@sniffcast/gateway",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "setup": "uv sync",
+    "dev": "uv run uvicorn backend.main:app --host 0.0.0.0 --port 8000 --reload",
+    "start": "uv run uvicorn backend.main:app --host 0.0.0.0 --port 8000",
+    "lint": "uv run ruff check backend tests scripts",
+    "typecheck": "uv run mypy backend scripts",
+    "test": "uv run python -m unittest discover -s tests -v",
+    "probe": "uv run python scripts/probe_tv.py",
+    "download:torrserver": "uv run python scripts/download_torrserver.py"
+  }
+}

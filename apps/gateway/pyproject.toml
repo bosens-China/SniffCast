@@ -1,0 +1,49 @@
+[project]
+name = "sniffcast"
+version = "0.1.0"
+description = "SniffCast - Local media casting gateway for DLNA TVs"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "httpx>=0.27.0",
+    "async-upnp-client>=0.42.0",
+    "pydantic>=2.9.0",
+    "pydantic-settings>=2.6.0",
+    "aiofiles>=24.1.0",
+    "yt-dlp[default]>=2025.1.0",
+]
+
+[tool.uv]
+package = false
+
+[dependency-groups]
+dev = [
+    "mypy>=2.4.1",
+    "ruff>=0.17.7",
+]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B"]
+ignore = ["E501", "B008", "B904"]
+
+[tool.ruff.lint.per-file-ignores]
+"backend/youtube_engine.py" = ["F401"]
+"backend/magnet_engine.py" = ["F401"]
+"backend/magnet_helpers.py" = ["F401"]
+"backend/proxy_hls.py" = ["F401"]
+"backend/dlna_controller.py" = ["F401"]
+"backend/network_router.py" = ["F401"]
+
+[tool.mypy]
+python_version = "3.11"
+ignore_missing_imports = true
+check_untyped_defs = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+no_implicit_optional = true
+pretty = true

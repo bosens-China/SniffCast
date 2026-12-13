@@ -1,0 +1,56 @@
+import babel from "@rolldown/plugin-babel";
+import tailwindcss from "@tailwindcss/vite";
+import { reactCompilerPreset } from "@vitejs/plugin-react";
+import { defineConfig } from "wxt";
+
+export default defineConfig({
+  srcDir: "src",
+  modules: ["@wxt-dev/module-react"],
+  dev: {
+    server: {
+      host: "127.0.0.1",
+      port: 3000,
+      origin: "http://127.0.0.1:3000",
+    },
+  },
+  vite: () => ({
+    plugins: [
+      tailwindcss(),
+      babel({
+        presets: [reactCompilerPreset()],
+      }),
+    ],
+  }),
+  manifest: {
+    name: "SniffCast 嗅投",
+    description:
+      "网页视频流 / blob 源嗅探、YouTube 4K 直投、磁力链接秒播到雷鸟 DLNA 电视",
+    version: "0.1.0",
+    permissions: [
+      "storage",
+      "tabs",
+      "activeTab",
+      "webRequest",
+      "cookies",
+      "scripting",
+      "contextMenus",
+      "sidePanel",
+    ],
+    host_permissions: ["<all_urls>"],
+    icons: {
+      16: "icon/16.png",
+      32: "icon/32.png",
+      48: "icon/48.png",
+      128: "icon/128.png",
+    },
+    action: {
+      default_title: "SniffCast 嗅投",
+      default_icon: {
+        16: "icon/16.png",
+        32: "icon/32.png",
+        48: "icon/48.png",
+        128: "icon/128.png",
+      },
+    },
+  },
+});

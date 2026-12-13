@@ -1,0 +1,16 @@
+node_modules/
+.pnpm-store/
+.output/
+.wxt/
+dist/
+.venv/
+__pycache__/
+*.pyc
+data/
+apps/gateway/data/
+apps/gateway/backend/bin/*.exe
+apps/gateway/backend/bin/TorrServer*
+.env
+*.log
+.mypy_cache/
+.ruff_cache/
