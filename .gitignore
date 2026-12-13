@@ -8,8 +8,10 @@ __pycache__/
 *.pyc
 data/
 apps/gateway/data/
-apps/gateway/backend/bin/*.exe
-apps/gateway/backend/bin/TorrServer*
+apps/gateway/bin/
+apps/gateway/backend/bin/
+# Build artifact: apps/extension/vite.remote.config.ts -> pnpm run build
+apps/gateway/backend/static/
 .env
 *.log
 .mypy_cache/

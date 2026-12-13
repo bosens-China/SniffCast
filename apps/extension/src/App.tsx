@@ -7,20 +7,18 @@ import {
   Loader2,
   Magnet,
 } from "lucide-react";
-import type {
-  ActiveCastJob,
-  PlaybackStatus,
-  TabCastSessionInfo,
-} from "@sniffcast/shared";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { HeaderBar } from "@/components/HeaderBar";
-import { MagnetCastTab } from "@/components/MagnetCastTab";
-import { SettingsDialog } from "@/components/SettingsDialog";
-import { SniffListTab } from "@/components/SniffListTab";
-import { TvSetupGate } from "@/components/TvSetupGate";
-import { YouTubeCastCard } from "@/components/YouTubeCastCard";
+import { HeaderBar } from "@/components/layout/HeaderBar";
+import { TvSetupGate } from "@/components/layout/TvSetupGate";
+import { MagnetCastTab } from "@/components/magnet/MagnetCastTab";
+import { SettingsDialog } from "@/components/settings/SettingsDialog";
+import { SniffListTab } from "@/components/sniff/SniffListTab";
+import { YouTubeCastCard } from "@/components/youtube/YouTubeCastCard";
+import { hasExtensionRuntime, subscribeSniffUpdates } from "@/lib/runtime/bridge";
+import { onMessage } from "@/lib/runtime/messaging";
 import { subscribeSystemTheme } from "@/lib/theme";
+import { cn } from "@/lib/utils";
 import { useAppStore, type MainTab } from "@/store/useAppStore";
 
 interface AppProps {
@@ -30,7 +28,6 @@ interface AppProps {
 export function App({ surface }: AppProps) {
   const init = useAppStore((s) => s.init);
   const setSurface = useAppStore((s) => s.setSurface);
-  const setOnCastSuccess = useAppStore((s) => s.setOnCastSuccess);
   const pollStatus = useAppStore((s) => s.pollStatus);
   const refreshTabSnapshot = useAppStore((s) => s.refreshTabSnapshot);
   const handleCastJobUpdated = useAppStore((s) => s.handleCastJobUpdated);
@@ -40,6 +37,7 @@ export function App({ surface }: AppProps) {
   const activeTab = useAppStore((s) => s.activeTab);
   const setActiveTab = useAppStore((s) => s.setActiveTab);
   const tabSnapshot = useAppStore((s) => s.tabSnapshot);
+  const settingsOpen = useAppStore((s) => s.settingsOpen);
   const toast = useAppStore((s) => s.toast);
 
   const [tvPanelOpen, setTvPanelOpen] = useState(false);
@@ -47,12 +45,7 @@ export function App({ surface }: AppProps) {
 
   useEffect(() => {
     setSurface(surface);
-    // Keep popup open after casting so user sees toast & status clearly
-    setOnCastSuccess(null);
-    return () => {
-      setOnCastSuccess(null);
-    };
-  }, [surface, setSurface, setOnCastSuccess]);
+  }, [surface, setSurface]);
 
   useEffect(() => {
     void init();
@@ -89,51 +82,22 @@ export function App({ surface }: AppProps) {
       }
     };
 
-    const handleRuntimeMessage = (message: unknown) => {
-      if (!message || typeof message !== "object") return;
-      const msg = message as Record<string, unknown>;
-      if (msg.type === "CAST_JOB_UPDATED") {
-        handleCastJobUpdated({
-          job: (msg.job as ActiveCastJob | null | undefined) ?? null,
-          status: (msg.status as PlaybackStatus | null | undefined) ?? null,
-          completedTitle:
-            typeof msg.completedTitle === "string"
-              ? msg.completedTitle
-              : undefined,
-          tabId: typeof msg.tabId === "number" ? msg.tabId : undefined,
-        });
-        return;
-      }
-      if (msg.type === "CAST_SESSIONS_UPDATED" && Array.isArray(msg.sessions)) {
-        handleCastSessionsUpdated(msg.sessions as TabCastSessionInfo[]);
-        return;
-      }
-      if (msg.type === "PAGE_URL_CHANGED") {
-        scheduleSnapshotRefresh();
-      }
-    };
-
-    const handleSessionStorageChanged = (
-      changes: Record<string, chrome.storage.StorageChange>
-    ) => {
-      const currentTabId = useAppStore.getState().tabSnapshot?.tabId;
-      const keys = Object.keys(changes);
-      const hasSniffUpdate = keys.some((k) => {
-        if (!k.startsWith("sniff_tab_")) return false;
-        if (currentTabId == null) return true;
-        return k === `sniff_tab_${currentTabId}`;
-      });
-      if (hasSniffUpdate) {
-        scheduleSnapshotRefresh();
-      }
-    };
-
-    if (typeof chrome !== "undefined") {
+    const cleanups: Array<() => void> = [];
+    if (hasExtensionRuntime()) {
       chrome.tabs?.onActivated?.addListener(handleTabActivated);
       chrome.tabs?.onUpdated?.addListener(handleTabUpdated);
-      chrome.runtime?.onMessage?.addListener(handleRuntimeMessage);
-      chrome.storage?.session?.onChanged?.addListener(
-        handleSessionStorageChanged
+      cleanups.push(
+        () => chrome.tabs?.onActivated?.removeListener(handleTabActivated),
+        () => chrome.tabs?.onUpdated?.removeListener(handleTabUpdated),
+        onMessage("CAST_JOB_UPDATED", ({ data }) => handleCastJobUpdated(data)),
+        onMessage("CAST_SESSIONS_UPDATED", ({ data }) =>
+          handleCastSessionsUpdated(data)
+        ),
+        onMessage("PAGE_URL_CHANGED", () => scheduleSnapshotRefresh()),
+        subscribeSniffUpdates(
+          () => useAppStore.getState().tabSnapshot?.tabId,
+          scheduleSnapshotRefresh
+        )
       );
     }
 
@@ -143,14 +107,7 @@ export function App({ surface }: AppProps) {
       if (snapRefreshTimer !== null) {
         clearTimeout(snapRefreshTimer);
       }
-      if (typeof chrome !== "undefined") {
-        chrome.tabs?.onActivated?.removeListener(handleTabActivated);
-        chrome.tabs?.onUpdated?.removeListener(handleTabUpdated);
-        chrome.runtime?.onMessage?.removeListener(handleRuntimeMessage);
-        chrome.storage?.session?.onChanged?.removeListener(
-          handleSessionStorageChanged
-        );
-      }
+      for (const cleanup of cleanups) cleanup();
     };
   }, [
     init,
@@ -169,7 +126,10 @@ export function App({ surface }: AppProps) {
     <div
       className={
         surface === "popup"
-          ? "relative flex h-[520px] w-[400px] flex-col overflow-hidden bg-background text-foreground"
+          ? cn(
+              "relative flex w-[400px] max-h-[600px] flex-col overflow-hidden bg-background text-foreground",
+              settingsOpen && "min-h-[540px]"
+            )
           : "relative flex h-screen w-full flex-col overflow-hidden bg-background text-foreground"
       }
     >
@@ -179,16 +139,16 @@ export function App({ surface }: AppProps) {
         onToggleTvPanel={() => setTvPanelOpen((v) => !v)}
       />
 
-      <main className="flex-1 overflow-y-auto px-3 py-2.5 space-y-2.5">
+      <main className="min-h-0 flex-1 overflow-y-auto px-3 py-2 space-y-2">
         <TvSetupGate
           expanded={tvPanelOpen}
           onClose={() => setTvPanelOpen(false)}
         />
 
         {isDedicatedYouTubeMode && tabSnapshot?.youtube ? (
-          <div className="space-y-2.5">
+          <div className="space-y-1.5">
             <YouTubeCastCard youtube={tabSnapshot.youtube} dedicated />
-            <div className="flex justify-center pt-0.5">
+            <div className="flex justify-center">
               <button
                 type="button"
                 onClick={() => setShowAllOnYouTube(true)}
@@ -201,18 +161,10 @@ export function App({ surface }: AppProps) {
         ) : (
           <>
             {tabSnapshot?.youtube && (
-              <div className="space-y-1.5">
-                <YouTubeCastCard youtube={tabSnapshot.youtube} />
-                <div className="flex justify-end">
-                  <button
-                    type="button"
-                    onClick={() => setShowAllOnYouTube(false)}
-                    className="text-[11px] text-primary hover:underline cursor-pointer"
-                  >
-                    返回 YouTube 专属模式
-                  </button>
-                </div>
-              </div>
+              <YouTubeCastCard
+                youtube={tabSnapshot.youtube}
+                onReturnDedicated={() => setShowAllOnYouTube(false)}
+              />
             )}
 
             <Tabs
@@ -234,7 +186,7 @@ export function App({ surface }: AppProps) {
                   <Magnet className="size-3.5" />
                   <span>磁力 / 链接</span>
                   {magnetCount > 0 && (
-                    <Badge variant="warning" className="px-1.5 py-0 text-[10px]">
+                    <Badge variant="default" className="px-1.5 py-0 text-[10px]">
                       {magnetCount}
                     </Badge>
                   )}
@@ -256,26 +208,23 @@ export function App({ surface }: AppProps) {
       <SettingsDialog />
 
       {toast && (
-        <div className="pointer-events-none fixed top-14 left-1/2 z-50 -translate-x-1/2 px-3 w-full flex justify-center">
+        <div className="pointer-events-none fixed top-14 left-1/2 z-50 flex w-full -translate-x-1/2 justify-center px-3">
           <div
-            className={`inline-flex max-w-[92%] items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium shadow-lg backdrop-blur-md ${
+            className={cn(
+              "inline-flex max-w-[92%] items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium shadow-lg backdrop-blur-md",
               toast.tone === "error"
                 ? "border-destructive/45 bg-destructive/95 text-destructive-foreground"
-                : toast.tone === "success"
-                  ? "border-emerald-500/45 bg-emerald-600/95 text-white"
-                  : toast.tone === "loading"
-                    ? "border-primary/40 bg-card/95 text-foreground"
-                    : "border-border bg-card/95 text-foreground"
-            }`}
+                : "border-border bg-card/95 text-foreground"
+            )}
           >
             {toast.tone === "loading" ? (
-              <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" />
+              <Loader2 className="size-3.5 shrink-0 animate-spin text-foreground" />
             ) : toast.tone === "success" ? (
-              <CheckCircle2 className="size-3.5 shrink-0" />
+              <CheckCircle2 className="size-3.5 shrink-0 text-emerald-500" />
             ) : toast.tone === "error" ? (
               <AlertCircle className="size-3.5 shrink-0" />
             ) : (
-              <Info className="size-3.5 shrink-0 text-primary" />
+              <Info className="size-3.5 shrink-0 text-muted-foreground" />
             )}
             <span className="truncate">{toast.text}</span>
           </div>

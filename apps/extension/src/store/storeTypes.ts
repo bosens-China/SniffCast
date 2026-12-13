@@ -10,9 +10,11 @@ import type {
   SubtitleMode,
   TabCastSessionInfo,
   TabSniffSnapshot,
+  TestCastMode,
   ThemeMode,
   YouTubeQuality,
 } from "@sniffcast/shared";
+import type { CastJobUpdate } from "@/lib/runtime/messaging";
 
 export type MainTab = "sniff" | "magnet";
 export type AppSurface = "popup" | "sidepanel";
@@ -21,14 +23,6 @@ export interface ToastMessage {
   id: number;
   text: string;
   tone: "info" | "loading" | "success" | "error";
-}
-
-export interface StartCastResponse {
-  ok: boolean;
-  status?: PlaybackStatus;
-  job?: ActiveCastJob;
-  deduped?: boolean;
-  error?: string;
 }
 
 export interface AppState {
@@ -42,12 +36,10 @@ export interface AppState {
   theme: ThemeMode;
   activeTab: MainTab;
   settingsOpen: boolean;
-  onCastSuccess: (() => void) | null;
 
   devices: DlnaDevice[];
   selectedDevice: DlnaDevice | null;
   tabDeviceSelections: Record<number, string>;
-  lockedSingleDevice: boolean;
   scanning: boolean;
   capabilities: DeviceCapabilities | null;
   loadingCaps: boolean;
@@ -68,7 +60,6 @@ export interface AppState {
   // Actions
   init: () => Promise<void>;
   setSurface: (surface: AppSurface) => void;
-  setOnCastSuccess: (handler: (() => void) | null) => void;
   setActiveTab: (tab: MainTab) => void;
   setSettingsOpen: (open: boolean) => void;
   setTheme: (mode: ThemeMode) => Promise<void>;
@@ -83,12 +74,7 @@ export interface AppState {
   syncActiveCastJob: () => Promise<void>;
   syncTabCastSessions: () => Promise<void>;
   handleCastSessionsUpdated: (sessions: TabCastSessionInfo[]) => void;
-  handleCastJobUpdated: (msg: {
-    job?: ActiveCastJob | null;
-    status?: PlaybackStatus | null;
-    completedTitle?: string;
-    tabId?: number;
-  }) => void;
+  handleCastJobUpdated: (msg: CastJobUpdate) => void;
   clearCastJob: () => Promise<void>;
 
   refreshAll: () => Promise<void>;
@@ -132,7 +118,7 @@ export interface AppState {
       subtitleMode: SubtitleMode;
     }
   ) => Promise<void>;
-  castTest: (mode: "mp4" | "mp4_ext_srt" | "mkv_softsub") => Promise<void>;
+  castTest: (mode: TestCastMode) => Promise<void>;
   resumeHistory: (item: HistoryItem) => Promise<void>;
   deleteHistory: (id: string) => Promise<void>;
 }

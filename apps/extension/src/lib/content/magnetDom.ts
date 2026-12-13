@@ -1,10 +1,12 @@
 import {
   dedupeMagnets,
   extractMagnetsFromText,
+  extractSizeFromMagnetLabel,
   isDefaultMagnetName,
   parseMagnetUri,
   type MagnetCandidate,
 } from "@sniffcast/shared";
+import { sendMessage } from "@/lib/runtime/messaging";
 
 const INJECTED_ATTR = "data-sniffcast-enhanced";
 const BTN_ATTR = "data-sniffcast-magnet-btn";
@@ -17,6 +19,52 @@ const MAGNET_DATA_ATTRS = [
 
 const GENERIC_MAGNET_LABEL_RE =
   /^(magnet(\s+link)?|download|copy(\s+magnet)?|get\s+this\s+torrent|磁力(链接|下载)?|复制(磁力|链接)?|下载|点击复制|复制)$/i;
+
+const AT_PROPERTY_BLOCKS = /(\s*@(property|font-face)[\s\S]*?{[\s\S]*?})/gm;
+
+let sharedMagnetSheet: CSSStyleSheet | null = null;
+let magnetSheetInitialized = false;
+
+function getMagnetShadowSheet(): CSSStyleSheet | null {
+  if (typeof CSSStyleSheet === "undefined") return null;
+  if (!sharedMagnetSheet) {
+    sharedMagnetSheet = new CSSStyleSheet();
+  }
+  if (!magnetSheetInitialized) {
+    magnetSheetInitialized = true;
+    void (async () => {
+      try {
+        if (typeof chrome === "undefined" || !chrome.runtime?.getURL) return;
+        const url = chrome.runtime.getURL("/content-scripts/content.css");
+        const rawCss = await (await fetch(url)).text();
+        const normalized = rawCss.replaceAll(":root", ":host");
+        const docRules = Array.from(
+          normalized.matchAll(AT_PROPERTY_BLOCKS),
+          (m) => m[0]
+        )
+          .join("")
+          .trim();
+        const shadowCss = normalized.replace(AT_PROPERTY_BLOCKS, "").trim();
+        sharedMagnetSheet?.replaceSync(shadowCss);
+
+        if (
+          docRules &&
+          !document.querySelector(
+            "style[wxt-shadow-root-document-styles], style[data-sniffcast-tw-props]"
+          )
+        ) {
+          const styleEl = document.createElement("style");
+          styleEl.setAttribute("data-sniffcast-tw-props", "1");
+          styleEl.textContent = docRules;
+          (document.head ?? document.body)?.append(styleEl);
+        }
+      } catch {
+        // Ignore if stylesheet cannot be fetched in invalidated or test contexts
+      }
+    })();
+  }
+  return sharedMagnetSheet;
+}
 
 export function extractElementMagnetLabel(el: Element): string | null {
   const candidates = [
@@ -51,37 +99,42 @@ export function getElementMagnetUri(el: Element): string | null {
   return null;
 }
 
-export function collectMagnetsFromPage(): MagnetCandidate[] {
+function parseMagnetFromElement(el: Element, uri: string): MagnetCandidate | null {
+  const parsed = parseMagnetUri(uri, "page");
+  if (!parsed) return null;
+  if (isDefaultMagnetName(parsed.displayName, parsed.infoHash)) {
+    const label = extractElementMagnetLabel(el);
+    if (label) parsed.displayName = label;
+  }
+  if (!parsed.sizeText) {
+    parsed.sizeText = extractSizeFromMagnetLabel(parsed.displayName);
+  }
+  return parsed;
+}
+
+export function collectMagnetsFromPage(
+  rootDoc: Document = document
+): MagnetCandidate[] {
   const collected: MagnetCandidate[] = [];
 
   const anchors = Array.from(
-    document.querySelectorAll<HTMLAnchorElement>('a[href^="magnet:" i]')
+    rootDoc.querySelectorAll<HTMLAnchorElement>('a[href^="magnet:" i]')
   );
   for (const a of anchors) {
-    const parsed = parseMagnetUri(a.href, "page");
-    if (!parsed) continue;
-    if (isDefaultMagnetName(parsed.displayName, parsed.infoHash)) {
-      const label = extractElementMagnetLabel(a);
-      if (label) parsed.displayName = label;
-    }
-    collected.push(parsed);
+    const parsed = parseMagnetFromElement(a, a.href);
+    if (parsed) collected.push(parsed);
   }
 
   const attrSelector = MAGNET_DATA_ATTRS.map((a) => `[${a}]`).join(", ");
-  const attrElements = Array.from(document.querySelectorAll(attrSelector));
+  const attrElements = Array.from(rootDoc.querySelectorAll(attrSelector));
   for (const el of attrElements) {
     const uri = getElementMagnetUri(el);
     if (!uri) continue;
-    const parsed = parseMagnetUri(uri, "page");
-    if (!parsed) continue;
-    if (isDefaultMagnetName(parsed.displayName, parsed.infoHash)) {
-      const label = extractElementMagnetLabel(el);
-      if (label) parsed.displayName = label;
-    }
-    collected.push(parsed);
+    const parsed = parseMagnetFromElement(el, uri);
+    if (parsed) collected.push(parsed);
   }
 
-  const bodyText = document.body?.innerText || "";
+  const bodyText = rootDoc.body?.innerText || "";
   if (/magnet:\?/i.test(bodyText)) {
     collected.push(...extractMagnetsFromText(bodyText));
   }
@@ -89,58 +142,45 @@ export function collectMagnetsFromPage(): MagnetCandidate[] {
   return dedupeMagnets(collected);
 }
 
-function createMagnetCastButton(parsed: MagnetCandidate): HTMLButtonElement {
+function createMagnetCastButton(parsed: MagnetCandidate): HTMLSpanElement {
+  const host = document.createElement("span");
+  host.setAttribute(BTN_ATTR, parsed.infoHash);
+  const shadow = host.attachShadow({ mode: "open" });
+  const sheet = getMagnetShadowSheet();
+  if (sheet && "adoptedStyleSheets" in shadow) {
+    shadow.adoptedStyleSheets = [sheet];
+  }
+
   const btn = document.createElement("button");
   btn.type = "button";
-  btn.setAttribute(BTN_ATTR, parsed.infoHash);
-  btn.textContent = "⚡ 雷鸟秒播";
+  btn.className =
+    "ml-1.5 inline-flex cursor-pointer items-center rounded-full border border-zinc-700/80 bg-zinc-900 px-2 py-0.5 align-middle font-sans text-[11px] leading-snug font-semibold tracking-normal whitespace-nowrap text-zinc-50 normal-case no-underline shadow-xs transition-colors select-none hover:bg-zinc-800 active:scale-95 disabled:cursor-wait disabled:opacity-70";
+  btn.textContent = "⚡ 电视秒播";
   btn.title = "通过 SniffCast 推送到电视边下边播";
-  Object.assign(btn.style, {
-    display: "inline-flex",
-    alignItems: "center",
-    marginLeft: "6px",
-    padding: "2px 8px",
-    fontSize: "11px",
-    fontWeight: "600",
-    lineHeight: "1.4",
-    color: "#ffffff",
-    background: "linear-gradient(135deg, #0ea5e9, #10b981)",
-    border: "none",
-    borderRadius: "999px",
-    cursor: "pointer",
-    verticalAlign: "middle",
-    boxShadow: "0 1px 4px rgba(14,165,233,0.35)",
-  });
+
+  const flashLabel = (label: string) => {
+    btn.disabled = false;
+    btn.textContent = label;
+    window.setTimeout(() => {
+      btn.textContent = "⚡ 电视秒播";
+    }, 2500);
+  };
 
   btn.addEventListener("click", (ev) => {
     ev.preventDefault();
     ev.stopPropagation();
     btn.textContent = "⚡ 推送中...";
     btn.disabled = true;
-    chrome.runtime.sendMessage(
-      {
-        type: "CAST_MAGNET_FROM_PAGE",
-        magnetUri: parsed.magnetUri,
-        title: parsed.displayName,
-      },
-      (resp) => {
-        btn.disabled = false;
-        if (resp?.ok) {
-          btn.textContent = "✓ 已推电视";
-          setTimeout(() => {
-            btn.textContent = "⚡ 雷鸟秒播";
-          }, 2500);
-        } else {
-          btn.textContent = "⚠ 请先连电视";
-          setTimeout(() => {
-            btn.textContent = "⚡ 雷鸟秒播";
-          }, 2500);
-        }
-      }
-    );
+    void sendMessage("CAST_MAGNET_FROM_PAGE", {
+      magnetUri: parsed.magnetUri,
+      title: parsed.displayName,
+    })
+      .then((resp) => flashLabel(resp?.ok ? "✓ 已推电视" : "⚠ 请先连电视"))
+      .catch(() => flashLabel("⚠ 请先连电视"));
   });
 
-  return btn;
+  shadow.append(btn);
+  return host;
 }
 
 export function injectMagnetButtons(): void {
@@ -162,16 +202,11 @@ export function injectMagnetButtons(): void {
 
     const uri = getElementMagnetUri(el);
     if (!uri) return;
-    const parsed = parseMagnetUri(uri, "page");
+    const parsed = parseMagnetFromElement(el, uri);
     if (!parsed) return;
 
-    if (isDefaultMagnetName(parsed.displayName, parsed.infoHash)) {
-      const label = extractElementMagnetLabel(el);
-      if (label) parsed.displayName = label;
-    }
-
     el.setAttribute(INJECTED_ATTR, "1");
-    const btn = createMagnetCastButton(parsed);
-    el.insertAdjacentElement("afterend", btn);
+    const btnHost = createMagnetCastButton(parsed);
+    el.insertAdjacentElement("afterend", btnHost);
   });
 }

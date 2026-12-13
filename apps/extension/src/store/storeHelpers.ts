@@ -1,20 +1,18 @@
 import {
   GatewayClient,
+  type ActiveCastJob,
   type DlnaDevice,
   type PlaybackStatus,
   type TabCastSessionInfo,
 } from "@sniffcast/shared";
 import { resolveDeviceKey } from "@/lib/remoteSessions";
-import type { MainTab } from "./storeTypes";
+import { saveCachedGatewayState } from "@/lib/runtime/storage";
+import type { AppState, MainTab } from "./storeTypes";
 
 export const gatewayClient = new GatewayClient();
 
 let lastCastNoticeKey = "";
 let lastCastNoticeAt = 0;
-
-export function hasExtensionRuntime(): boolean {
-  return typeof chrome !== "undefined" && Boolean(chrome.runtime?.sendMessage);
-}
 
 export function normalizeMainTab(tab: unknown): MainTab {
   return tab === "magnet" ? "magnet" : "sniff";
@@ -30,49 +28,42 @@ export function shouldEmitCastNotice(key: string): boolean {
   return true;
 }
 
-export async function sendRuntimeMessageWithTimeout(
-  payload: Record<string, unknown>,
-  timeoutMs = 1000
-): Promise<void> {
-  if (!hasExtensionRuntime()) {
-    return;
-  }
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    await Promise.race([
-      chrome.runtime.sendMessage(payload).catch(() => undefined),
-      new Promise<void>((resolve) => {
-        timer = setTimeout(resolve, timeoutMs);
-      }),
-    ]);
-  } catch {
-    // ignore outside extension runtime
-  } finally {
-    if (timer !== undefined) {
-      clearTimeout(timer);
-    }
-  }
+export function persistGatewayCacheFromState(
+  state: Pick<
+    AppState,
+    "gatewayOnline" | "devices" | "selectedDevice" | "status" | "activeTab"
+  >,
+  overrides?: Partial<
+    Pick<
+      AppState,
+      "gatewayOnline" | "devices" | "selectedDevice" | "status" | "activeTab"
+    >
+  >
+): void {
+  void saveCachedGatewayState({
+    gatewayOnline: overrides?.gatewayOnline ?? state.gatewayOnline,
+    devices: overrides?.devices ?? state.devices,
+    selectedDevice:
+      overrides && "selectedDevice" in overrides
+        ? (overrides.selectedDevice ?? null)
+        : state.selectedDevice,
+    status:
+      overrides && "status" in overrides ? (overrides.status ?? null) : state.status,
+    activeTab: overrides?.activeTab ?? state.activeTab,
+  });
 }
 
-export async function notifyCastStarted(
-  status: PlaybackStatus,
-  onCastSuccess: (() => void) | null,
-  tabId?: number,
-  deviceTarget?: string
-): Promise<void> {
-  const message: Record<string, unknown> = {
-    type: "CAST_STARTED",
-    status,
-    expand: true,
-  };
-  if (typeof tabId === "number") {
-    message.tabId = tabId;
-  }
-  if (deviceTarget) {
-    message.deviceTarget = deviceTarget;
-  }
-  await sendRuntimeMessageWithTimeout(message, 1000);
-  onCastSuccess?.();
+export function isCastJobBlockingTab(
+  activeCastJob: ActiveCastJob | null,
+  tabId: number | undefined,
+  deviceLocation: string | undefined
+): boolean {
+  return (
+    activeCastJob?.status === "casting" &&
+    (activeCastJob.tabId === undefined ||
+      activeCastJob.tabId === tabId ||
+      (Boolean(deviceLocation) && activeCastJob.deviceKey === deviceLocation))
+  );
 }
 
 export function findCurrentTabSession(

@@ -11,8 +11,8 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backend.config import config_manager, list_ipv4_candidates  # noqa: E402
-from backend.dlna_controller import dlna_controller  # noqa: E402
+from backend.core.config import config_manager, list_ipv4_candidates  # noqa: E402
+from backend.dlna.controller import dlna_controller  # noqa: E402
 
 
 async def main() -> None:

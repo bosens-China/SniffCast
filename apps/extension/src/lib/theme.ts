@@ -1,39 +1,41 @@
-import type { ThemeMode } from "@sniffcast/shared";
+import { isThemeMode, type ThemeMode } from "@sniffcast/shared";
 
-const STORAGE_KEY = "sniffcast_theme";
+export const THEME_STORAGE_KEY = "sniffcast_theme";
+
+export function parseThemeMode(val: unknown): ThemeMode {
+  return isThemeMode(val) ? val : "system";
+}
+
+export function resolveIsDark(mode: ThemeMode, prefersDark: boolean): boolean {
+  return mode === "dark" || (mode === "system" && prefersDark);
+}
 
 export function applyTheme(mode: ThemeMode): void {
-  const root = document.documentElement;
   const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-  const isDark = mode === "dark" || (mode === "system" && prefersDark);
-  root.classList.toggle("dark", isDark);
+  document.documentElement.classList.toggle("dark", resolveIsDark(mode, prefersDark));
 }
 
 export async function loadSavedTheme(): Promise<ThemeMode> {
   try {
     if (typeof chrome !== "undefined" && chrome.storage?.local) {
-      const res = await chrome.storage.local.get(STORAGE_KEY);
-      const val = res[STORAGE_KEY];
-      if (val === "light" || val === "dark" || val === "system") {
-        return val;
+      const res = await chrome.storage.local.get(THEME_STORAGE_KEY);
+      if (isThemeMode(res[THEME_STORAGE_KEY])) {
+        return res[THEME_STORAGE_KEY];
       }
     }
   } catch {
     // fallback
   }
-  const ls = localStorage.getItem(STORAGE_KEY);
-  if (ls === "light" || ls === "dark" || ls === "system") {
-    return ls;
-  }
-  return "system";
+  const ls = localStorage.getItem(THEME_STORAGE_KEY);
+  return isThemeMode(ls) ? ls : "system";
 }
 
 export async function saveTheme(mode: ThemeMode): Promise<void> {
   applyTheme(mode);
-  localStorage.setItem(STORAGE_KEY, mode);
+  localStorage.setItem(THEME_STORAGE_KEY, mode);
   try {
     if (typeof chrome !== "undefined" && chrome.storage?.local) {
-      await chrome.storage.local.set({ [STORAGE_KEY]: mode });
+      await chrome.storage.local.set({ [THEME_STORAGE_KEY]: mode });
     }
   } catch {
     // ignore outside extension context

@@ -1,5 +1,7 @@
+import type { TestCastMode } from "./constants";
 import type {
   CastDirectPayload,
+  CastJobKind,
   CastMagnetPayload,
   CastProxyPayload,
   CastYouTubePayload,
@@ -10,9 +12,17 @@ import type {
   HistoryItem,
   MagnetFileItem,
   PlaybackStatus,
+  RemoteCommandType,
   YouTubeInspectResponse,
   YouTubeQuality,
 } from "./types";
+
+export const DEFAULT_GATEWAY_URL = "http://127.0.0.1:8000";
+
+/** Trim whitespace and trailing slashes from a gateway base URL ("" means same-origin). */
+export function normalizeGatewayUrl(url: string | null | undefined): string {
+  return (url ?? "").trim().replace(/\/+$/, "");
+}
 
 export function isLoopbackGatewayUrl(rawUrl: string): boolean {
   try {
@@ -41,19 +51,48 @@ export class GatewayError extends Error {
   }
 }
 
+export interface DeviceListResponse {
+  devices: DlnaDevice[];
+  selected: DlnaDevice | null;
+  connected: boolean;
+  locked_single_device?: boolean;
+}
+
+export interface GatewayConfigPatch {
+  lan_ip?: string;
+  proxy_url?: string;
+  torrserver_cache_mb?: number;
+  ssdp_timeout?: number;
+}
+
+type JsonBody = Record<string, unknown>;
+
+function withDeviceTarget<T extends object>(body: T, deviceTarget?: string): T {
+  return deviceTarget ? { ...body, device_target: deviceTarget } : body;
+}
+
+/**
+ * Typed HTTP client for the local SniffCast gateway.
+ * Pass `""` as base URL for same-origin requests (LAN web remote served by the gateway).
+ */
 export class GatewayClient {
   private baseUrl: string;
 
-  constructor(baseUrl = "http://127.0.0.1:8000") {
-    this.baseUrl = baseUrl.replace(/\/+$/, "");
+  constructor(baseUrl: string = DEFAULT_GATEWAY_URL) {
+    this.baseUrl = normalizeGatewayUrl(baseUrl);
   }
 
   setBaseUrl(url: string) {
-    this.baseUrl = url.replace(/\/+$/, "");
+    this.baseUrl = normalizeGatewayUrl(url);
   }
 
   getBaseUrl(): string {
     return this.baseUrl;
+  }
+
+  private describeTarget(): string {
+    if (this.baseUrl) return this.baseUrl;
+    return typeof location !== "undefined" ? location.origin : "same-origin";
   }
 
   private getRequestTimeoutMs(path: string): number {
@@ -68,13 +107,12 @@ export class GatewayClient {
   }
 
   private async request<T>(path: string, init?: RequestInit): Promise<T> {
-    const timeoutMs = this.getRequestTimeoutMs(path);
     const controller = new AbortController();
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
       controller.abort();
-    }, timeoutMs);
+    }, this.getRequestTimeoutMs(path));
 
     const externalSignal = init?.signal;
     const onExternalAbort = () => controller.abort();
@@ -98,20 +136,15 @@ export class GatewayClient {
       });
     } catch {
       if (timedOut) {
-        throw new GatewayError(
-          "本地网关响应超时，请检查后端服务是否正常运行",
-          408
-        );
+        throw new GatewayError("本地网关响应超时，请检查后端服务是否正常运行", 408);
       }
       throw new GatewayError(
-        `无法连接本地网关 (${this.baseUrl})，请确认 SniffCast 后端已启动`,
+        `无法连接本地网关 (${this.describeTarget()})，请确认 SniffCast 后端已启动`,
         0
       );
     } finally {
       clearTimeout(timer);
-      if (externalSignal) {
-        externalSignal.removeEventListener("abort", onExternalAbort);
-      }
+      externalSignal?.removeEventListener("abort", onExternalAbort);
     }
 
     const data = await res.json().catch(() => ({}));
@@ -124,6 +157,20 @@ export class GatewayClient {
     return data as T;
   }
 
+  private post<T>(path: string, body?: JsonBody): Promise<T> {
+    return this.request<T>(path, {
+      method: "POST",
+      ...(body && Object.keys(body).length > 0 ? { body: JSON.stringify(body) } : {}),
+    });
+  }
+
+  private control(action: string, fields: JsonBody, deviceTarget?: string) {
+    return this.post<PlaybackStatus>(
+      `/api/control/${action}`,
+      withDeviceTarget(fields, deviceTarget)
+    );
+  }
+
   health() {
     return this.request<GatewayHealth>("/api/health");
   }
@@ -132,70 +179,37 @@ export class GatewayClient {
     return this.request<GatewayConfigResponse>("/api/config");
   }
 
-  updateConfig(patch: {
-    lan_ip?: string;
-    proxy_url?: string;
-    torrserver_cache_mb?: number;
-    ssdp_timeout?: number;
-  }) {
-    return this.request<GatewayConfigResponse>("/api/config", {
-      method: "POST",
-      body: JSON.stringify(patch),
-    });
+  updateConfig(patch: GatewayConfigPatch) {
+    return this.post<GatewayConfigResponse>("/api/config", { ...patch });
   }
 
   listDevices() {
-    return this.request<{
-      devices: DlnaDevice[];
-      selected: DlnaDevice | null;
-      connected: boolean;
-      locked_single_device?: boolean;
-    }>("/api/devices");
+    return this.request<DeviceListResponse>("/api/devices");
   }
 
   scanDevices(timeout?: number) {
     const qs = timeout ? `?timeout=${timeout}` : "";
-    return this.request<{
-      devices: DlnaDevice[];
-      selected: DlnaDevice | null;
-      connected: boolean;
-      locked_single_device?: boolean;
-    }>(`/api/devices/scan${qs}`, { method: "POST" });
+    return this.post<DeviceListResponse>(`/api/devices/scan${qs}`);
   }
 
   addDevice(target: string) {
-    return this.request<{
-      device: DlnaDevice;
-      devices: DlnaDevice[];
-      selected: DlnaDevice | null;
-      connected?: boolean;
-      locked_single_device?: boolean;
-    }>("/api/devices/add", {
-      method: "POST",
-      body: JSON.stringify({ target }),
-    });
+    return this.post<DeviceListResponse & { device: DlnaDevice }>(
+      "/api/devices/add",
+      { target }
+    );
   }
 
   removeDevice(target: string) {
-    return this.request<{
-      ok: boolean;
-      devices: DlnaDevice[];
-      selected: DlnaDevice | null;
-      connected?: boolean;
-      locked_single_device?: boolean;
-    }>("/api/devices/remove", {
-      method: "POST",
-      body: JSON.stringify({ target }),
-    });
+    return this.post<DeviceListResponse & { ok: boolean }>(
+      "/api/devices/remove",
+      { target }
+    );
   }
 
   selectDevice(target: string) {
-    return this.request<{ selected: DlnaDevice; status: PlaybackStatus }>(
+    return this.post<{ selected: DlnaDevice; status: PlaybackStatus }>(
       "/api/devices/select",
-      {
-        method: "POST",
-        body: JSON.stringify({ target }),
-      }
+      { target }
     );
   }
 
@@ -206,31 +220,70 @@ export class GatewayClient {
   }
 
   getStatus(deviceTarget?: string) {
-    const qs = deviceTarget
-      ? `?device=${encodeURIComponent(deviceTarget)}`
-      : "";
+    const qs = deviceTarget ? `?device=${encodeURIComponent(deviceTarget)}` : "";
     return this.request<PlaybackStatus>(`/api/status${qs}`);
   }
 
   castDirect(payload: CastDirectPayload) {
-    return this.request<PlaybackStatus>("/api/cast/url", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    });
+    return this.post<PlaybackStatus>("/api/cast/url", { ...payload });
   }
 
   castProxy(payload: CastProxyPayload) {
-    return this.request<PlaybackStatus>("/api/cast/proxy", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    });
+    return this.post<PlaybackStatus>("/api/cast/proxy", { ...payload });
   }
 
   castYouTube(payload: CastYouTubePayload) {
-    return this.request<PlaybackStatus>("/api/cast/youtube", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    });
+    return this.post<PlaybackStatus>("/api/cast/youtube", { ...payload });
+  }
+
+  castMagnet(payload: CastMagnetPayload) {
+    return this.post<PlaybackStatus>("/api/cast/magnet", { ...payload });
+  }
+
+  castTest(mode: TestCastMode = "mp4", deviceTarget?: string) {
+    return this.post<PlaybackStatus>(
+      "/api/cast/test",
+      withDeviceTarget({ mode }, deviceTarget)
+    );
+  }
+
+  /** Dispatch a cast job by kind; shared by the background worker and the popup fallback. */
+  castJob(kind: CastJobKind, payload: JsonBody, deviceTarget?: string) {
+    const target =
+      deviceTarget ||
+      (typeof payload.device_target === "string" ? payload.device_target : undefined);
+    switch (kind) {
+      case "youtube":
+        return this.castYouTube(
+          withDeviceTarget(
+            {
+              ...(payload as Partial<CastYouTubePayload>),
+              url: String(payload.url || ""),
+              title: typeof payload.title === "string" ? payload.title : undefined,
+              quality: (payload.quality as YouTubeQuality) || "best",
+              sponsorblock:
+                typeof payload.sponsorblock === "boolean" ? payload.sponsorblock : true,
+            },
+            target
+          )
+        );
+      case "proxy":
+        return this.castProxy(withDeviceTarget(payload as unknown as CastProxyPayload, target));
+      case "direct":
+      case "resume":
+        return this.castDirect(withDeviceTarget(payload as unknown as CastDirectPayload, target));
+      case "magnet":
+        return this.castMagnet(withDeviceTarget(payload as unknown as CastMagnetPayload, target));
+      case "test":
+        return this.castTest(
+          payload.mode === "mp4_ext_srt" || payload.mode === "mkv_softsub"
+            ? payload.mode
+            : "mp4",
+          target
+        );
+      default:
+        return Promise.reject(new Error(`Unsupported cast job kind: ${String(kind)}`));
+    }
   }
 
   inspectYouTube(payload: {
@@ -238,104 +291,63 @@ export class GatewayClient {
     quality?: YouTubeQuality;
     sponsorblock?: boolean;
     cookies_txt?: string | null;
-  }): Promise<YouTubeInspectResponse> {
-    return this.request<YouTubeInspectResponse>("/api/youtube/inspect", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    });
+  }) {
+    return this.post<YouTubeInspectResponse>("/api/youtube/inspect", { ...payload });
   }
 
   inspectMagnet(magnetUri: string) {
-    return this.request<{
-      info_hash: string;
-      title: string;
-      files: MagnetFileItem[];
-    }>("/api/magnet/inspect", {
-      method: "POST",
-      body: JSON.stringify({ magnet_uri: magnetUri }),
-    });
-  }
-
-  castMagnet(payload: CastMagnetPayload) {
-    return this.request<PlaybackStatus>("/api/cast/magnet", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    });
-  }
-
-  castTest(
-    mode: "mp4" | "mp4_ext_srt" | "mkv_softsub" = "mp4",
-    deviceTarget?: string
-  ) {
-    return this.request<PlaybackStatus>("/api/cast/test", {
-      method: "POST",
-      body: JSON.stringify(
-        deviceTarget ? { mode, device_target: deviceTarget } : { mode }
-      ),
-    });
+    return this.post<{ info_hash: string; title: string; files: MagnetFileItem[] }>(
+      "/api/magnet/inspect",
+      { magnet_uri: magnetUri }
+    );
   }
 
   play(deviceTarget?: string) {
-    return this.request<PlaybackStatus>("/api/control/play", {
-      method: "POST",
-      ...(deviceTarget
-        ? { body: JSON.stringify({ device_target: deviceTarget }) }
-        : {}),
-    });
+    return this.control("play", {}, deviceTarget);
   }
 
   pause(deviceTarget?: string) {
-    return this.request<PlaybackStatus>("/api/control/pause", {
-      method: "POST",
-      ...(deviceTarget
-        ? { body: JSON.stringify({ device_target: deviceTarget }) }
-        : {}),
-    });
+    return this.control("pause", {}, deviceTarget);
   }
 
   stop(deviceTarget?: string) {
-    return this.request<PlaybackStatus>("/api/control/stop", {
-      method: "POST",
-      ...(deviceTarget
-        ? { body: JSON.stringify({ device_target: deviceTarget }) }
-        : {}),
-    });
+    return this.control("stop", {}, deviceTarget);
   }
 
   seek(seconds: number, deviceTarget?: string) {
-    return this.request<PlaybackStatus>("/api/control/seek", {
-      method: "POST",
-      body: JSON.stringify(
-        deviceTarget ? { seconds, device_target: deviceTarget } : { seconds }
-      ),
-    });
+    return this.control("seek", { seconds }, deviceTarget);
   }
 
   seekRelative(delta: number, deviceTarget?: string) {
-    return this.request<PlaybackStatus>("/api/control/seek_relative", {
-      method: "POST",
-      body: JSON.stringify(
-        deviceTarget ? { delta, device_target: deviceTarget } : { delta }
-      ),
-    });
+    return this.control("seek_relative", { delta }, deviceTarget);
   }
 
   setVolume(volume: number, deviceTarget?: string) {
-    return this.request<PlaybackStatus>("/api/control/volume", {
-      method: "POST",
-      body: JSON.stringify(
-        deviceTarget ? { volume, device_target: deviceTarget } : { volume }
-      ),
-    });
+    return this.control("volume", { volume }, deviceTarget);
   }
 
   setMute(muted: boolean, deviceTarget?: string) {
-    return this.request<PlaybackStatus>("/api/control/mute", {
-      method: "POST",
-      body: JSON.stringify(
-        deviceTarget ? { muted, device_target: deviceTarget } : { muted }
-      ),
-    });
+    return this.control("mute", { muted }, deviceTarget);
+  }
+
+  /** Map a floating-remote command onto the matching control endpoint. */
+  sendCommand(command: RemoteCommandType, value?: number | boolean, deviceTarget?: string) {
+    switch (command) {
+      case "play":
+      case "pause":
+      case "stop":
+        return this.control(command, {}, deviceTarget);
+      case "seek":
+        return this.seek(Number(value ?? 0), deviceTarget);
+      case "seek_relative":
+        return this.seekRelative(Number(value ?? 0), deviceTarget);
+      case "volume":
+        return this.setVolume(Number(value ?? 0), deviceTarget);
+      case "mute":
+        return this.setMute(Boolean(value), deviceTarget);
+      default:
+        return Promise.reject(new Error(`Unsupported remote command: ${String(command)}`));
+    }
   }
 
   listHistory() {
@@ -343,7 +355,7 @@ export class GatewayClient {
   }
 
   deleteHistory(id: string) {
-    return this.request<{ ok: boolean }>(`/api/history/${id}`, {
+    return this.request<{ ok: boolean }>(`/api/history/${encodeURIComponent(id)}`, {
       method: "DELETE",
     });
   }

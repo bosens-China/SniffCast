@@ -4,14 +4,74 @@ import {
   parseYouTubeUrl,
   type FloatingRemotePayload,
   type RemoteCommandType,
+  type ThemeMode,
 } from "@sniffcast/shared";
 import {
   FloatingRemote,
   createFloatingRemoteStore,
 } from "@/components/floating/FloatingRemote";
-import "@/components/floating/floating.css";
+import "@/styles/globals.css";
 import { injectMagnetButtons } from "@/lib/content/magnetDom";
 import { collectPageContext } from "@/lib/content/pageCollector";
+import { fireAndForget, onMessage, sendMessage } from "@/lib/runtime/messaging";
+import { themeItem } from "@/lib/runtime/storage";
+import { parseThemeMode, resolveIsDark } from "@/lib/theme";
+
+function bindShadowRootTheme(
+  uiContainer: HTMLElement,
+  mountNode: HTMLElement
+): () => void {
+  let mode: ThemeMode = "system";
+  const mq = window.matchMedia("(prefers-color-scheme: dark)");
+  let prefersDark = mq.matches;
+  let active = true;
+
+  const syncClasses = () => {
+    const isDark = resolveIsDark(mode, prefersDark);
+    for (const el of [uiContainer, mountNode]) {
+      el.classList.toggle("dark", isDark);
+      el.classList.toggle("scheme-dark", isDark);
+      el.classList.toggle("scheme-light", !isDark);
+    }
+  };
+
+  syncClasses();
+
+  void themeItem
+    .getValue()
+    .then((saved) => {
+      if (!active) return;
+      mode = parseThemeMode(saved);
+      syncClasses();
+    })
+    .catch(() => undefined);
+
+  let unwatchTheme: (() => void) | undefined;
+  try {
+    unwatchTheme = themeItem.watch((next) => {
+      mode = parseThemeMode(next);
+      syncClasses();
+    });
+  } catch {
+    // ignore in restricted contexts
+  }
+
+  const handleMediaChange = (ev: MediaQueryListEvent) => {
+    prefersDark = ev.matches;
+    syncClasses();
+  };
+  mq.addEventListener("change", handleMediaChange);
+
+  return () => {
+    active = false;
+    try {
+      unwatchTheme?.();
+    } catch {
+      // ignore
+    }
+    mq.removeEventListener("change", handleMediaChange);
+  };
+}
 
 export default defineContentScript({
   matches: ["<all_urls>"],
@@ -22,35 +82,16 @@ export default defineContentScript({
     let mutationTimer: number | null = null;
     const remoteStore = createFloatingRemoteStore(null);
 
-    const isValidRemotePayload = (
-      val: unknown
-    ): val is FloatingRemotePayload => {
-      return (
-        typeof val === "object" &&
-        val !== null &&
-        "visible" in val &&
-        "expanded" in val &&
-        "gatewayOnline" in val
-      );
-    };
-
     const sendRemoteCommand = (
       command: RemoteCommandType,
       value?: number | boolean
     ) => {
-      try {
-        chrome.runtime.sendMessage(
-          { type: "REMOTE_COMMAND", command, value },
-          (resp) => {
-            void chrome.runtime.lastError;
-            if (resp?.ok && isValidRemotePayload(resp.data)) {
-              remoteStore.setState(resp.data);
-            }
-          }
-        );
-      } catch {
-        // ignore if extension context invalidated
-      }
+      fireAndForget(async () => {
+        const resp = await sendMessage("REMOTE_COMMAND", { command, value });
+        if (resp?.ok && resp.data) {
+          remoteStore.setState(resp.data);
+        }
+      });
     };
 
     const sendSetFloatingRemoteUi = (ui: {
@@ -58,40 +99,19 @@ export default defineContentScript({
       expanded?: boolean;
     }) => {
       remoteStore.patchState(ui);
-      try {
-        chrome.runtime.sendMessage(
-          { type: "SET_FLOATING_REMOTE_UI", ...ui },
-          (resp) => {
-            void chrome.runtime.lastError;
-            if (resp?.ok && isValidRemotePayload(resp.data)) {
-              remoteStore.setState(resp.data);
-            }
-          }
-        );
-      } catch {
-        // ignore if extension context invalidated
-      }
+      fireAndForget(async () => {
+        const data = await sendMessage("SET_FLOATING_REMOTE_UI", ui);
+        if (data) remoteStore.setState(data);
+      });
     };
 
     const notifyRouteChangeIfNeeded = (force = false) => {
       const currentUrl = window.location.href;
       if (!force && currentUrl === lastKnownUrl) return;
       lastKnownUrl = currentUrl;
-
-      try {
-        chrome.runtime.sendMessage(
-          {
-            type: "PAGE_URL_CHANGED",
-            url: currentUrl,
-            title: document.title,
-          },
-          () => {
-            void chrome.runtime.lastError;
-          }
-        );
-      } catch {
-        // ignore if extension context invalidated
-      }
+      fireAndForget(() =>
+        sendMessage("PAGE_URL_CHANGED", { url: currentUrl, title: document.title })
+      );
     };
 
     injectMagnetButtons();
@@ -122,40 +142,17 @@ export default defineContentScript({
       observer.observe(document.body, { childList: true, subtree: true });
     }
 
-    const onRuntimeMessage = (
-      message: { type?: string; data?: unknown },
-      _sender: chrome.runtime.MessageSender,
-      sendResponse: (response?: unknown) => void
-    ) => {
-      if (message?.type === "COLLECT_PAGE_CONTEXT") {
-        sendResponse({ ok: true, data: collectPageContext() });
-        return true;
-      }
-      if (message?.type === "FLOATING_REMOTE_STATE") {
-        if (isValidRemotePayload(message.data)) {
-          remoteStore.setState(message.data);
-        }
-        sendResponse({ ok: true });
-        return true;
-      }
-      return false;
-    };
+    const removeCollectListener = onMessage("COLLECT_PAGE_CONTEXT", () =>
+      collectPageContext()
+    );
+    const removeStateListener = onMessage("FLOATING_REMOTE_STATE", ({ data }) => {
+      if (data) remoteStore.setState(data);
+    });
 
-    chrome.runtime.onMessage.addListener(onRuntimeMessage);
-
-    try {
-      chrome.runtime.sendMessage(
-        { type: "GET_FLOATING_REMOTE_STATE" },
-        (resp) => {
-          void chrome.runtime.lastError;
-          if (resp?.ok && isValidRemotePayload(resp.data)) {
-            remoteStore.setState(resp.data);
-          }
-        }
-      );
-    } catch {
-      // ignore if extension context invalidated
-    }
+    fireAndForget(async () => {
+      const data = await sendMessage("GET_FLOATING_REMOTE_STATE");
+      if (data) remoteStore.setState(data);
+    });
 
     const syncFloatingRemoteState = (payload: FloatingRemotePayload) => {
       remoteStore.setState(payload);
@@ -168,18 +165,25 @@ export default defineContentScript({
         zIndex: 2147483647,
         inheritStyles: false,
         isolateEvents: true,
-        onMount: (uiContainer, _shadow, shadowHost) => {
-          shadowHost.style.position = "fixed";
-          shadowHost.style.inset = "0";
-          shadowHost.style.width = "100vw";
-          shadowHost.style.height = "100vh";
-          shadowHost.style.zIndex = "2147483647";
-          shadowHost.style.pointerEvents = "none";
-          shadowHost.style.display = "block";
-          uiContainer.style.pointerEvents = "none";
+        onMount: (uiContainer, shadow, shadowHost) => {
+          shadowHost.style.setProperty("position", "fixed", "important");
+          shadowHost.style.setProperty("inset", "0", "important");
+          shadowHost.style.setProperty("width", "100vw", "important");
+          shadowHost.style.setProperty("height", "100vh", "important");
+          shadowHost.style.setProperty("z-index", "2147483647", "important");
+          shadowHost.style.setProperty("pointer-events", "none", "important");
+          shadowHost.style.setProperty("display", "block", "important");
+
+          shadow
+            .querySelector("html")
+            ?.classList.add("pointer-events-none", "bg-transparent");
+          uiContainer.className =
+            "pointer-events-none m-0 bg-transparent p-0 font-sans text-foreground antialiased";
 
           const mountNode = document.createElement("div");
-          mountNode.className = "sc-mount-node";
+          mountNode.className =
+            "pointer-events-none fixed inset-0 z-[2147483647] font-sans text-foreground antialiased";
+          const cleanupTheme = bindShadowRootTheme(uiContainer, mountNode);
           uiContainer.append(mountNode);
 
           const root = createRoot(mountNode);
@@ -191,10 +195,11 @@ export default defineContentScript({
               onSyncState: syncFloatingRemoteState,
             })
           );
-          return root;
+          return { root, cleanupTheme };
         },
-        onRemove: (root) => {
-          root?.unmount();
+        onRemove: (mounted) => {
+          mounted?.cleanupTheme();
+          mounted?.root.unmount();
         },
       })
         .then((ui) => {
@@ -215,11 +220,8 @@ export default defineContentScript({
       window.removeEventListener("yt-page-data-updated", onRouteEvent);
       window.removeEventListener("popstate", onRouteEvent);
       window.removeEventListener("hashchange", onRouteEvent);
-      try {
-        chrome.runtime.onMessage.removeListener(onRuntimeMessage);
-      } catch {
-        // ignore
-      }
+      removeCollectListener();
+      removeStateListener();
     });
   },
 });

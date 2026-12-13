@@ -1,8 +1,4 @@
-import type {
-  CSSProperties,
-  ChangeEvent,
-  PointerEvent as ReactPointerEvent,
-} from "react";
+import type { PointerEvent as ReactPointerEvent } from "react";
 import {
   Activity,
   ChevronDown,
@@ -22,32 +18,37 @@ import {
   type PlaybackStatus,
   type RemoteCommandType,
 } from "@sniffcast/shared";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { Slider } from "@/components/ui/slider";
+import { cn } from "@/lib/utils";
 import { YouTubeStreamStatus } from "./YouTubeStreamStatus";
-import type { BadgeKind } from "./floatingStore";
+import type { PlaybackBadgeInfo } from "./floatingStore";
 
 export interface FloatingRemoteCardProps {
   status: PlaybackStatus;
   gatewayOnline: boolean;
   tvName: string;
-  badge: { label: string; kind: BadgeKind };
+  badge: PlaybackBadgeInfo;
   isPlaying: boolean;
+  isDragging: boolean;
   controlsDisabled: boolean;
   duration: number;
   displayPos: number;
   dragSeek: number | null;
-  seekPercent: number;
   displayVol: number;
+  sliderVol: number;
   muted: boolean;
-  volumeFillPercent: number;
   onCommand: (command: RemoteCommandType, value?: number | boolean) => void;
   onSetUi: (ui: { visible?: boolean; expanded?: boolean }) => void;
   onDragPointerDown: (e: ReactPointerEvent<HTMLElement>) => void;
   onDragPointerMove: (e: ReactPointerEvent<HTMLElement>) => void;
   onDragPointerEnd: (e: ReactPointerEvent<HTMLElement>) => void;
   onSeekPointerDown: () => void;
-  onSeekChange: (e: ChangeEvent<HTMLInputElement>) => void;
+  onSeekValueChange: (values: number[]) => void;
   onVolumePointerDown: () => void;
-  onVolumeChange: (e: ChangeEvent<HTMLInputElement>) => void;
+  onVolumeValueChange: (values: number[]) => void;
 }
 
 export function FloatingRemoteCard({
@@ -56,90 +57,104 @@ export function FloatingRemoteCard({
   tvName,
   badge,
   isPlaying,
+  isDragging,
   controlsDisabled,
   duration,
   displayPos,
   dragSeek,
-  seekPercent,
   displayVol,
+  sliderVol,
   muted,
-  volumeFillPercent,
   onCommand,
   onSetUi,
   onDragPointerDown,
   onDragPointerMove,
   onDragPointerEnd,
   onSeekPointerDown,
-  onSeekChange,
+  onSeekValueChange,
   onVolumePointerDown,
-  onVolumeChange,
+  onVolumeValueChange,
 }: FloatingRemoteCardProps) {
   const media = status.media;
   const magnetStats = status.magnet_stats;
   const streamHealth = status.stream_health ?? null;
 
-  const seekSliderStyle = {
-    "--sc-fill": `${seekPercent.toFixed(2)}%`,
-  } as CSSProperties;
-
-  const volumeSliderStyle = {
-    "--sc-fill": `${volumeFillPercent}%`,
-  } as CSSProperties;
-
   return (
-    <div className="sc-card">
-      <div
-        className="sc-header"
+    <Card className="flex w-[316px] flex-col overflow-hidden rounded-2xl border-border bg-card/95 text-card-foreground shadow-2xl backdrop-blur-xl">
+      <CardHeader
+        className={cn(
+          "touch-none border-b border-border px-2.5 py-2 pl-3",
+          isDragging ? "cursor-grabbing" : "cursor-grab"
+        )}
         onPointerDown={onDragPointerDown}
         onPointerMove={onDragPointerMove}
         onPointerUp={onDragPointerEnd}
         onPointerCancel={onDragPointerEnd}
         title="按住拖动悬浮遥控器"
       >
-        <div className="sc-header-left">
-          <span className="sc-grip" aria-hidden="true">
-            <GripVertical size={13} strokeWidth={2} />
+        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+          <span
+            className="inline-flex shrink-0 items-center text-muted-foreground/60"
+            aria-hidden="true"
+          >
+            <GripVertical className="size-3.5" />
           </span>
-          <span className="sc-tv-pill" title={tvName}>
-            <Tv size={11} strokeWidth={2.2} />
-            <span className="sc-tv-pill-text">{tvName}</span>
-          </span>
-          <span className={`sc-status-badge ${badge.kind}`}>
-            <span className={`sc-dot ${badge.kind}`} />
+          <Badge
+            variant="secondary"
+            className="max-w-[122px] gap-1 px-2 py-0.5 text-[11px] font-semibold"
+            title={tvName}
+          >
+            <Tv className="size-3 shrink-0" />
+            <span className="truncate">{tvName}</span>
+          </Badge>
+          <Badge
+            variant={badge.badgeVariant}
+            className="shrink-0 gap-1.5 px-2 py-0.5 text-[10px] font-semibold"
+          >
+            <span
+              className={cn("size-1.5 shrink-0 rounded-full", badge.dotClass)}
+            />
             <span>{badge.label}</span>
-          </span>
+          </Badge>
         </div>
 
-        <div className="sc-header-actions" data-no-drag="true">
-          <button
+        <div className="flex shrink-0 items-center gap-0.5" data-no-drag="true">
+          <Button
             type="button"
-            className="sc-btn sc-icon-btn"
+            variant="ghost"
+            size="icon-sm"
+            className="size-6.5 rounded-md text-muted-foreground hover:text-foreground"
             onClick={() => onSetUi({ expanded: false })}
             title="收起为悬浮胶囊"
             aria-label="收起"
           >
-            <ChevronDown size={15} strokeWidth={2.2} />
-          </button>
-          <button
+            <ChevronDown className="size-3.5" />
+          </Button>
+          <Button
             type="button"
-            className="sc-btn sc-icon-btn sc-close-btn"
+            variant="ghost"
+            size="icon-sm"
+            className="size-6.5 rounded-md text-muted-foreground hover:bg-destructive/15 hover:text-destructive"
             onClick={() => onSetUi({ visible: false })}
             title="隐藏悬浮遥控器（不停止电视播放）"
             aria-label="隐藏"
           >
-            <X size={14} strokeWidth={2.2} />
-          </button>
+            <X className="size-3.5" />
+          </Button>
         </div>
-      </div>
+      </CardHeader>
 
-      <div className="sc-body">
-        <div className="sc-media-info">
-          <div className="sc-media-title" title={media.title}>
+      <CardContent className="flex flex-col gap-2.5 px-3.5 pt-2.5 pb-3.5">
+        <div className="flex min-w-0 flex-col gap-1">
+          <div
+            className="truncate text-[13px] leading-snug font-semibold text-foreground"
+            title={media.title}
+          >
             {media.title}
           </div>
           {magnetStats ? (
-            <div className="sc-magnet-stats">
-              <Activity size={11} strokeWidth={2.2} />
+            <div className="flex items-center gap-1.5 truncate text-[11px] font-medium text-muted-foreground tabular-nums">
+              <Activity className="size-3 shrink-0 text-emerald-500" />
               <span>
                 {formatBytes(magnetStats.downloadSpeedBytes) || "0 B"}/s
               </span>
@@ -159,137 +174,143 @@ export function FloatingRemoteCard({
           ) : null}
         </div>
 
-        <div className="sc-progress-section">
-          <div className="sc-slider-wrap">
-            <input
-              type="range"
-              className="sc-slider"
-              min={0}
-              max={duration > 0 ? duration : 100}
-              step={1}
-              value={duration > 0 ? displayPos : 0}
-              disabled={controlsDisabled || duration <= 0}
-              style={seekSliderStyle}
-              onPointerDown={onSeekPointerDown}
-              onChange={onSeekChange}
-              aria-label="播放进度"
-            />
-          </div>
-          <div className="sc-time-row">
-            <span className={dragSeek !== null ? "sc-time-preview" : undefined}>
+        <div className="flex flex-col gap-1.5">
+          <Slider
+            min={0}
+            max={duration > 0 ? duration : 100}
+            step={1}
+            value={[duration > 0 ? displayPos : 0]}
+            disabled={controlsDisabled || duration <= 0}
+            onPointerDownCapture={onSeekPointerDown}
+            onValueChange={onSeekValueChange}
+            aria-label="播放进度"
+            data-no-drag="true"
+            className="h-4.5 data-[disabled]:cursor-not-allowed data-[disabled]:opacity-45"
+          />
+          <div className="flex items-center justify-between gap-2 text-[11px] leading-tight font-medium whitespace-nowrap text-muted-foreground tabular-nums">
+            <span className={cn(dragSeek !== null && "font-semibold text-foreground")}>
               {formatDuration(displayPos)}
             </span>
             <span>{duration > 0 ? formatDuration(duration) : "--:--"}</span>
           </div>
         </div>
 
-        <div className="sc-transport">
-          <button
+        <div className="flex items-center justify-between gap-1.5">
+          <Button
             type="button"
-            className="sc-btn sc-seek-btn"
+            variant="secondary"
+            size="sm"
+            className="h-8 min-w-10 rounded-lg px-2 text-[11px] font-semibold tabular-nums"
             disabled={controlsDisabled}
             onClick={() => onCommand("seek_relative", -30)}
             title="后退 30 秒"
           >
             -30s
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
-            className="sc-btn sc-seek-btn"
+            variant="secondary"
+            size="sm"
+            className="h-8 min-w-10 rounded-lg px-2 text-[11px] font-semibold tabular-nums"
             disabled={controlsDisabled}
             onClick={() => onCommand("seek_relative", -10)}
             title="后退 10 秒"
           >
             -10s
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
-            className="sc-btn sc-play-btn"
+            variant="default"
+            size="icon"
+            className="size-10.5 rounded-full bg-primary text-primary-foreground shadow-sm hover:bg-primary/90 active:scale-95"
             disabled={controlsDisabled}
             onClick={() => onCommand(isPlaying ? "pause" : "play")}
             title={isPlaying ? "暂停" : "播放"}
             aria-label={isPlaying ? "暂停" : "播放"}
           >
             {isPlaying ? (
-              <Pause size={18} strokeWidth={2.4} fill="currentColor" />
+              <Pause className="size-4.5 fill-current" />
             ) : (
-              <Play
-                size={18}
-                strokeWidth={2.4}
-                fill="currentColor"
-                style={{ marginLeft: "2px" }}
-              />
+              <Play className="ml-0.5 size-4.5 fill-current" />
             )}
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
-            className="sc-btn sc-seek-btn"
+            variant="secondary"
+            size="sm"
+            className="h-8 min-w-10 rounded-lg px-2 text-[11px] font-semibold tabular-nums"
             disabled={controlsDisabled}
             onClick={() => onCommand("seek_relative", 10)}
             title="快进 10 秒"
           >
             +10s
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
-            className="sc-btn sc-seek-btn"
+            variant="secondary"
+            size="sm"
+            className="h-8 min-w-10 rounded-lg px-2 text-[11px] font-semibold tabular-nums"
             disabled={controlsDisabled}
             onClick={() => onCommand("seek_relative", 30)}
             title="快进 30 秒"
           >
             +30s
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
-            className="sc-btn sc-stop-btn"
+            variant="destructive"
+            size="icon"
+            className="size-8 rounded-lg"
             disabled={controlsDisabled}
             onClick={() => onCommand("stop")}
             title="停止投屏"
             aria-label="停止投屏"
           >
-            <Square size={12} strokeWidth={2.4} fill="currentColor" />
-          </button>
+            <Square className="size-3 fill-current" />
+          </Button>
         </div>
 
-        <div className="sc-volume-row">
-          <button
+        <div className="flex items-center gap-2 border-t border-border pt-2.5">
+          <Button
             type="button"
-            className={
-              muted ? "sc-btn sc-mute-btn muted" : "sc-btn sc-mute-btn"
-            }
+            variant={muted ? "destructive" : "ghost"}
+            size="icon-sm"
+            className={cn(
+              "size-7 rounded-lg",
+              !muted && "text-muted-foreground hover:text-foreground"
+            )}
             disabled={controlsDisabled}
             onClick={() => onCommand("mute", !muted)}
             title={muted ? "取消静音" : "静音"}
             aria-label={muted ? "取消静音" : "静音"}
           >
             {muted || displayVol === 0 ? (
-              <VolumeX size={15} strokeWidth={2.2} />
+              <VolumeX className="size-3.5" />
             ) : displayVol < 50 ? (
-              <Volume1 size={15} strokeWidth={2.2} />
+              <Volume1 className="size-3.5" />
             ) : (
-              <Volume2 size={15} strokeWidth={2.2} />
+              <Volume2 className="size-3.5" />
             )}
-          </button>
-          <div className="sc-volume-slider-wrap">
-            <div className="sc-slider-wrap">
-              <input
-                type="range"
-                className="sc-slider"
-                min={0}
-                max={100}
-                step={1}
-                value={displayVol}
-                disabled={controlsDisabled}
-                style={volumeSliderStyle}
-                onPointerDown={onVolumePointerDown}
-                onChange={onVolumeChange}
-                aria-label="电视音量"
-              />
-            </div>
+          </Button>
+          <div className="min-w-0 flex-1">
+            <Slider
+              min={0}
+              max={100}
+              step={1}
+              value={[sliderVol]}
+              disabled={controlsDisabled}
+              onPointerDownCapture={onVolumePointerDown}
+              onValueChange={onVolumeValueChange}
+              aria-label="电视音量"
+              data-no-drag="true"
+              className="h-4.5 data-[disabled]:cursor-not-allowed data-[disabled]:opacity-45"
+            />
           </div>
-          <span className="sc-volume-value">{displayVol}%</span>
+          <span className="w-8.5 shrink-0 text-right text-[11px] font-semibold text-muted-foreground tabular-nums">
+            {displayVol}%
+          </span>
         </div>
-      </div>
-    </div>
+      </CardContent>
+    </Card>
   );
 }

@@ -78,6 +78,11 @@ export function resolveDeviceKey(
   return "default";
 }
 
+/** Gateway `device_target` for a session device key (`"default"` means the gateway's selection). */
+export function deviceKeyToTarget(deviceKey?: string | null): string | undefined {
+  return deviceKey && deviceKey !== "default" ? deviceKey : undefined;
+}
+
 export function isWithinStartupGrace(
   session: TabCastSession,
   now = Date.now()

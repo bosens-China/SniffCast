@@ -1,26 +1,35 @@
 import { create } from "zustand";
-import type { ActiveCastJob, ThemeMode } from "@sniffcast/shared";
 import {
+  DEFAULT_GATEWAY_URL,
+  THEME_MODE_LABELS,
+  normalizeGatewayUrl,
+  type ThemeMode,
+} from "@sniffcast/shared";
+import {
+  clearCastJob as clearBackgroundCastJob,
+  fetchActiveCastJob,
   fetchTabCastSessions,
+  hasExtensionRuntime,
+} from "@/lib/runtime/bridge";
+import {
   loadCachedGatewayState,
   loadExtensionSettings,
   saveCachedGatewayState,
   saveExtensionSettings,
-} from "@/lib/bridge";
+} from "@/lib/runtime/storage";
 import { applyTheme, loadSavedTheme, saveTheme } from "@/lib/theme";
-import { createCastActions } from "./castActions";
-import { createDeviceActions } from "./deviceActions";
+import { createCastActions } from "./actions/castActions";
+import { createDeviceActions } from "./actions/deviceActions";
+import { createSyncActions } from "./actions/syncActions";
 import {
   findCurrentTabSession,
   gatewayClient,
-  hasExtensionRuntime,
   normalizeMainTab,
+  persistGatewayCacheFromState,
   resolveTargetDeviceForTab,
-  sendRuntimeMessageWithTimeout,
   shouldEmitCastNotice,
 } from "./storeHelpers";
 import type { AppState, AppSurface, MainTab } from "./storeTypes";
-import { createSyncActions } from "./syncActions";
 
 export type { AppSurface, MainTab };
 
@@ -30,19 +39,17 @@ export const useAppStore = create<AppState>((set, get) => ({
   initialized: false,
   surface: "popup",
   checkingGateway: true,
-  gatewayUrl: "http://127.0.0.1:8000",
+  gatewayUrl: DEFAULT_GATEWAY_URL,
   gatewayOnline: false,
   gatewayError: null,
   mockMode: false,
   theme: "system",
   activeTab: "sniff",
   settingsOpen: false,
-  onCastSuccess: null,
 
   devices: [],
   selectedDevice: null,
   tabDeviceSelections: {},
-  lockedSingleDevice: false,
   scanning: false,
   capabilities: null,
   loadingCaps: false,
@@ -64,10 +71,6 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ surface });
   },
 
-  setOnCastSuccess(handler) {
-    set({ onCastSuccess: handler });
-  },
-
   showToast(text, tone = "info") {
     const id = ++toastCounter;
     set({ toast: { id, text, tone } });
@@ -80,29 +83,21 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   async clearCastJob() {
     set({ activeCastJob: null });
-    await sendRuntimeMessageWithTimeout({ type: "CLEAR_CAST_JOB" }, 800);
+    await clearBackgroundCastJob();
   },
 
   async syncActiveCastJob() {
     if (!hasExtensionRuntime() || get().mockMode) return;
-    try {
-      const resp = (await chrome.runtime.sendMessage({
-        type: "GET_ACTIVE_CAST_JOB",
-      })) as { ok?: boolean; job?: ActiveCastJob | null } | undefined;
-      if (!resp?.ok) return;
-      const job = resp.job ?? null;
-      if (job?.status === "error") {
-        set({ activeCastJob: null });
-        if (shouldEmitCastNotice(`err:${job.id}`)) {
-          get().showToast(`投屏失败：${job.error || "未知错误"}`, "error");
-        }
-        await sendRuntimeMessageWithTimeout({ type: "CLEAR_CAST_JOB" }, 800);
-        return;
+    const job = await fetchActiveCastJob();
+    if (job?.status === "error") {
+      set({ activeCastJob: null });
+      if (shouldEmitCastNotice(`err:${job.id}`)) {
+        get().showToast(`投屏失败：${job.error || "未知错误"}`, "error");
       }
-      set({ activeCastJob: job });
-    } catch {
-      // ignore outside extension runtime
+      await clearBackgroundCastJob();
+      return;
     }
+    set({ activeCastJob: job });
   },
 
   async syncTabCastSessions() {
@@ -140,7 +135,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       if (shouldEmitCastNotice(`err:${nextJob.id}`)) {
         get().showToast(`投屏失败：${nextJob.error || "未知错误"}`, "error");
       }
-      void sendRuntimeMessageWithTimeout({ type: "CLEAR_CAST_JOB" }, 800);
+      void clearBackgroundCastJob();
       return;
     }
 
@@ -170,7 +165,6 @@ export const useAppStore = create<AppState>((set, get) => ({
       ) {
         get().showToast(label, "success");
       }
-      get().onCastSuccess?.();
       return;
     }
 
@@ -180,13 +174,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   setActiveTab(tab) {
     const cleanTab = normalizeMainTab(tab);
     set({ activeTab: cleanTab });
-    void saveCachedGatewayState({
-      gatewayOnline: get().gatewayOnline,
-      devices: get().devices,
-      selectedDevice: get().selectedDevice,
-      status: get().status,
-      activeTab: cleanTab,
-    });
+    persistGatewayCacheFromState(get(), { activeTab: cleanTab });
   },
 
   setSettingsOpen(open) {
@@ -205,13 +193,11 @@ export const useAppStore = create<AppState>((set, get) => ({
     const order: ThemeMode[] = ["system", "light", "dark"];
     const next = order[(order.indexOf(get().theme) + 1) % order.length];
     await get().setTheme(next);
-    const label =
-      next === "system" ? "跟随系统" : next === "dark" ? "暗色模式" : "浅色模式";
-    get().showToast(`主题已切换：${label}`);
+    get().showToast(`主题已切换：${THEME_MODE_LABELS[next]}`);
   },
 
   async setGatewayUrl(url) {
-    const clean = url.trim().replace(/\/+$/, "") || "http://127.0.0.1:8000";
+    const clean = normalizeGatewayUrl(url) || DEFAULT_GATEWAY_URL;
     gatewayClient.setBaseUrl(clean);
     set({ gatewayUrl: clean });
     await saveExtensionSettings({
@@ -257,7 +243,6 @@ export const useAppStore = create<AppState>((set, get) => ({
             gatewayOnline: cached.gatewayOnline,
             devices: cached.devices,
             selectedDevice: cached.selectedDevice,
-            lockedSingleDevice: cached.devices.length === 1,
             activeTab: migratedTab,
           }
         : {}),

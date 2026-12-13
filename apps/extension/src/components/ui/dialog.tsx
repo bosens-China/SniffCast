@@ -14,10 +14,10 @@ export function DialogContent({
 }: React.ComponentProps<typeof DialogPrimitive.Content>) {
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px]" />
+      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px] dark:bg-black/70" />
       <DialogPrimitive.Content
         className={cn(
-          "fixed top-1/2 left-1/2 z-50 w-[calc(100%-24px)] max-w-[390px] max-h-[86vh] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-border bg-card p-4 text-card-foreground shadow-xl",
+          "fixed top-1/2 left-1/2 z-50 w-[calc(100%-24px)] max-w-[384px] max-h-[calc(100vh-24px)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-border bg-card p-3.5 text-card-foreground shadow-xl",
           className
         )}
         {...props}
@@ -37,7 +37,7 @@ export function DialogHeader({
   ...props
 }: React.HTMLAttributes<HTMLDivElement>) {
   return (
-    <div className={cn("mb-3 flex flex-col gap-1 pr-6", className)} {...props} />
+    <div className={cn("mb-2.5 flex flex-col gap-0.5 pr-6", className)} {...props} />
   );
 }
 

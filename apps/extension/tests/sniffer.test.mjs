@@ -13,10 +13,11 @@ import {
   parseM3u8Manifest,
   shouldCaptureMediaRequest,
   toMediaVariants,
-} from "../src/lib/sniffer.ts";
+} from "../src/lib/sniffer/index.ts";
 
 import {
   cleanYouTubeTitle,
+  extractSizeFromMagnetLabel,
   formatStreamHealthLine,
   dedupeMagnets,
   extractMagnetsFromText,
@@ -553,4 +554,100 @@ test("extractMagnetsFromText & dedupeMagnets: extracts hex + base32 from text an
   assert.equal(dupes.length, 1);
   assert.equal(dupes[0].infoHash, hexUpper);
   assert.equal(dupes[0].displayName, "Better Title");
+});
+
+test("extractSizeFromMagnetLabel: extracts bracketed [3.1G] and explicit 15.6GB sizes without 5G false positives", () => {
+  assert.equal(
+    extractSizeFromMagnetLabel(
+      "The Odyssey (2026) 1080p BluRay x264 5.1 YTS YIFY[3.1G]"
+    ),
+    "3.1 GB"
+  );
+  assert.equal(
+    extractSizeFromMagnetLabel("奥德赛.The.Odyssey.2026.HD1080P.英语中字【4.1G】"),
+    "4.1 GB"
+  );
+  assert.equal(
+    extractSizeFromMagnetLabel("Movie.2026.2160p.WEB-DL.15.6GB.mkv"),
+    "15.6 GB"
+  );
+  assert.equal(extractSizeFromMagnetLabel("5G时代.2024.1080p.mp4"), undefined);
+
+  const hex = "27DAFE2828036F091D63293DCE0DB0BB148C5172";
+  const parsedWithBracketSize = parseMagnetUri(
+    `magnet:?xt=urn:btih:${hex}&dn=The+Odyssey+%282026%29+1080p+%5B3.1G%5D`
+  );
+  assert.ok(parsedWithBracketSize);
+  assert.equal(parsedWithBracketSize.sizeText, "3.1 GB");
+});
+
+test("CDN failover (?avoid=...) & noReferrer hints: retroactive performance hint does not clobber newer webRequest failover URL", () => {
+  const deadInitialUrl = "https://oss.douyinbit.com/m3u8/tok_initial.m3u8";
+  const healthyFailoverUrl =
+    "https://oss.douyinbit.com/m3u8/tok_failover.m3u8?avoid=anB3MDEuZGlnLmRvdXlpbmJpdC50b3A";
+  const sharedFp = "media:/dongmanju/415f18da0581/142500000.ts|209|1248";
+
+  // 1) webRequest captures initial URL, then player auto-switches to ?avoid= failover URL
+  let media = mergeSniffedMedia([], {
+    id: "wr_1",
+    url: deadInitialUrl,
+    title: "凡人修仙传 - 第1集",
+    format: "hls",
+    sourceKind: "blob_resolved",
+    durationSec: 1248,
+    hasAntiLeech: true,
+    headers: { referer: "https://www.4kvm.net/" },
+    isBlobBacked: true,
+    fingerprint: sharedFp,
+    pageUrl: "https://www.4kvm.net/play/cgzq7f3tf",
+    tabId: 7,
+    detectedAt: 1_700_000_010_000,
+  });
+  media = mergeSniffedMedia(media, {
+    id: "wr_2",
+    url: healthyFailoverUrl,
+    title: "凡人修仙传 - 第1集",
+    format: "hls",
+    sourceKind: "blob_resolved",
+    durationSec: 1248,
+    hasAntiLeech: true,
+    headers: { referer: "https://www.4kvm.net/" },
+    isBlobBacked: true,
+    fingerprint: sharedFp,
+    pageUrl: "https://www.4kvm.net/play/cgzq7f3tf",
+    tabId: 7,
+    detectedAt: 1_700_000_020_000,
+  });
+  assert.equal(media.length, 1);
+  assert.equal(media[0].url, healthyFailoverUrl);
+
+  // 2) User opens popup -> retroactive performance resource hint for deadInitialUrl (detectedAt: 1) arrives
+  media = mergeSniffedMedia(media, {
+    id: "hint_old",
+    url: deadInitialUrl,
+    title: "凡人修仙传 - 第1集",
+    format: "hls",
+    sourceKind: "blob_resolved",
+    durationSec: 1248,
+    resolution: "1920x1080",
+    hasAntiLeech: true,
+    headers: { referer: "https://www.4kvm.net/play/cgzq7f3tf" },
+    isBlobBacked: true,
+    fingerprint: sharedFp,
+    pageUrl: "https://www.4kvm.net/play/cgzq7f3tf",
+    tabId: 7,
+    detectedAt: 1,
+  });
+  assert.equal(media.length, 1);
+  assert.equal(media[0].url, healthyFailoverUrl);
+  assert.equal(media[0].resolution, "1920x1080");
+
+  // 3) extractResourceHintUrls propagates noReferrer for iframe players with <meta name="referrer" content="never">
+  const noRefHints = extractResourceHintUrls(
+    ["https://v.gsuus.com/play/av28vDXa/index.m3u8"],
+    "https://www.cilixiong.org/movie/4750.html",
+    { noReferrer: true }
+  );
+  assert.equal(noRefHints.length, 1);
+  assert.equal(noRefHints[0].noReferrer, true);
 });

@@ -1,4 +1,4 @@
-"""Download official TorrServer Windows amd64 binary into backend/bin/TorrServer.exe."""
+"""Download official TorrServer Windows amd64 binary into apps/gateway/bin/TorrServer.exe."""
 
 from __future__ import annotations
 
@@ -13,14 +13,14 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backend.config import config_manager  # noqa: E402
+from backend.core.config import config_manager  # noqa: E402
 
 GITHUB_LATEST_API = "https://api.github.com/repos/YouROK/TorrServer/releases/latest"
 GITHUB_DIRECT_FALLBACK = (
     "https://github.com/YouROK/TorrServer/releases/latest/download/TorrServer-windows-amd64.exe"
 )
 TARGET_ASSET_NAME = "TorrServer-windows-amd64.exe"
-DEFAULT_DEST = ROOT / "backend" / "bin" / "TorrServer.exe"
+DEFAULT_DEST = ROOT / "bin" / "TorrServer.exe"
 
 
 def _resolve_download_url(client: httpx.Client) -> tuple[str, str]:

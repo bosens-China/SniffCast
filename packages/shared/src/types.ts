@@ -11,6 +11,7 @@ export interface GatewayHealth {
   version: string;
   lan_ip: string;
   base_url: string;
+  log_file?: string;
 }
 
 export interface GatewayConfig {
@@ -99,8 +100,6 @@ export interface SniffedMedia {
   tabId: number;
   detectedAt: number;
 }
-
-export type SniffedMediaItem = SniffedMedia;
 
 export interface PageVideoSummary {
   hasVideoTag: boolean;
@@ -261,6 +260,8 @@ export interface CastProxyPayload {
   headers: MediaRequestHeaders;
   format: MediaFormat;
   manifest_text?: string;
+  subtitle_url?: string | null;
+  start_position?: number | null;
   device_target?: string;
 }
 

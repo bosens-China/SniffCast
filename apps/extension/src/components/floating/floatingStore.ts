@@ -1,7 +1,6 @@
-import { useEffect, useRef, useState, type ChangeEvent } from "react";
-import type { FloatingRemotePayload, ThemeMode } from "@sniffcast/shared";
+import { useEffect, useRef, useState } from "react";
+import type { FloatingRemotePayload } from "@sniffcast/shared";
 
-const THEME_STORAGE_KEY = "sniffcast_theme";
 export const VIEWPORT_MARGIN = 12;
 
 export interface FloatingRemoteStore {
@@ -48,92 +47,55 @@ export function createFloatingRemoteStore(
 
 export type BadgeKind = "playing" | "paused" | "buffering" | "offline" | "idle";
 
+export interface PlaybackBadgeInfo {
+  label: string;
+  kind: BadgeKind;
+  badgeVariant: "destructive" | "secondary";
+  dotClass: string;
+}
+
 export function resolvePlaybackBadge(
   transportState: string | undefined,
   gatewayOnline: boolean
-): { label: string; kind: BadgeKind } {
+): PlaybackBadgeInfo {
   if (!gatewayOnline) {
-    return { label: "网关离线", kind: "offline" };
+    return {
+      label: "网关离线",
+      kind: "offline",
+      badgeVariant: "destructive",
+      dotClass: "bg-destructive",
+    };
   }
   switch (transportState) {
     case "PLAYING":
-      return { label: "播放中", kind: "playing" };
+      return {
+        label: "播放中",
+        kind: "playing",
+        badgeVariant: "secondary",
+        dotClass: "bg-emerald-500 animate-pulse",
+      };
     case "PAUSED_PLAYBACK":
-      return { label: "已暂停", kind: "paused" };
+      return {
+        label: "已暂停",
+        kind: "paused",
+        badgeVariant: "secondary",
+        dotClass: "bg-amber-500",
+      };
     case "TRANSITIONING":
-      return { label: "缓冲中", kind: "buffering" };
+      return {
+        label: "缓冲中",
+        kind: "buffering",
+        badgeVariant: "secondary",
+        dotClass: "bg-amber-500 animate-pulse",
+      };
     default:
-      return { label: "已投屏", kind: "idle" };
+      return {
+        label: "已投屏",
+        kind: "idle",
+        badgeVariant: "secondary",
+        dotClass: "bg-muted-foreground",
+      };
   }
-}
-
-function parseThemeMode(val: unknown): ThemeMode {
-  if (val === "light" || val === "dark" || val === "system") {
-    return val;
-  }
-  return "system";
-}
-
-export function useResolvedDarkTheme(): boolean {
-  const [mode, setMode] = useState<ThemeMode>("system");
-  const [prefersDark, setPrefersDark] = useState<boolean>(() =>
-    typeof window !== "undefined"
-      ? window.matchMedia("(prefers-color-scheme: dark)").matches
-      : false
-  );
-
-  useEffect(() => {
-    let active = true;
-
-    const loadInitialTheme = async () => {
-      try {
-        if (typeof chrome !== "undefined" && chrome.storage?.local) {
-          const result = await chrome.storage.local.get(THEME_STORAGE_KEY);
-          if (active) {
-            setMode(parseThemeMode(result[THEME_STORAGE_KEY]));
-          }
-        }
-      } catch {
-        // Ignore storage read errors in restricted contexts
-      }
-    };
-
-    void loadInitialTheme();
-
-    const handleStorageChange = (
-      changes: Record<string, chrome.storage.StorageChange>,
-      areaName: string
-    ) => {
-      if (areaName !== "local") return;
-      if (THEME_STORAGE_KEY in changes) {
-        setMode(parseThemeMode(changes[THEME_STORAGE_KEY]?.newValue));
-      }
-    };
-
-    try {
-      chrome.storage?.onChanged?.addListener(handleStorageChange);
-    } catch {
-      // ignore
-    }
-
-    const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const handleMediaChange = (ev: MediaQueryListEvent) => {
-      setPrefersDark(ev.matches);
-    };
-    mq.addEventListener("change", handleMediaChange);
-
-    return () => {
-      active = false;
-      try {
-        chrome.storage?.onChanged?.removeListener(handleStorageChange);
-      } catch {
-        // ignore
-      }
-      mq.removeEventListener("change", handleMediaChange);
-    };
-  }, []);
-
-  return mode === "dark" || (mode === "system" && prefersDark);
 }
 
 export function clampPosition(
@@ -198,9 +160,9 @@ export function useSliderDrag(
     };
   };
 
-  const handleChange = (e: ChangeEvent<HTMLInputElement>) => {
-    const nextVal = Number(e.target.value);
-    if (!Number.isFinite(nextVal)) return;
+  const handleValueChange = (values: number[]) => {
+    const nextVal = values[0];
+    if (nextVal === undefined || !Number.isFinite(nextVal)) return;
     if (draggingRef.current) {
       valueRef.current = nextVal;
       setDragValue(nextVal);
@@ -210,5 +172,5 @@ export function useSliderDrag(
     }
   };
 
-  return { dragValue, handlePointerDown, handleChange };
+  return { dragValue, handlePointerDown, handleValueChange };
 }

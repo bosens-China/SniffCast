@@ -1,0 +1,15 @@
+{
+  "name": "SniffCast 嗅投遥控台",
+  "short_name": "SniffCast",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#09090b",
+  "theme_color": "#09090b",
+  "icons": [
+    {
+      "src": "/static/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

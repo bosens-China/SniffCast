@@ -4,7 +4,6 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
-  type CSSProperties,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { ChevronUp, GripVertical, Pause, Play } from "lucide-react";
@@ -13,12 +12,14 @@ import {
   type FloatingRemotePayload,
   type RemoteCommandType,
 } from "@sniffcast/shared";
+import { Button } from "@/components/ui/button";
+import { fireAndForget, sendMessage } from "@/lib/runtime/messaging";
+import { cn } from "@/lib/utils";
 import { FloatingRemoteCard } from "./FloatingRemoteCard";
 import {
   clampPosition,
   createFloatingRemoteStore,
   resolvePlaybackBadge,
-  useResolvedDarkTheme,
   useSliderDrag,
   type FloatingRemoteStore,
   type MutableFloatingRemoteStore,
@@ -48,7 +49,6 @@ export function FloatingRemote({
     store.getSnapshot,
     store.getSnapshot
   );
-  const isDark = useResolvedDarkTheme();
   const lastPushAtRef = useRef<number>(0);
 
   useEffect(() => {
@@ -76,7 +76,9 @@ export function FloatingRemote({
   const isExpanded = Boolean(state?.expanded);
   const controlsDisabled = !state?.gatewayOnline;
   const duration =
-    state?.status && Number.isFinite(state.status.duration) && state.status.duration > 0
+    state?.status &&
+    Number.isFinite(state.status.duration) &&
+    state.status.duration > 0
       ? Math.floor(state.status.duration)
       : 0;
 
@@ -95,30 +97,13 @@ export function FloatingRemote({
       if (document.visibilityState !== "visible") return;
       if (Date.now() - lastPushAtRef.current < 3200) return;
 
-      try {
-        if (typeof chrome === "undefined" || !chrome.runtime?.sendMessage) {
-          return;
+      fireAndForget(async () => {
+        const data = await sendMessage("GET_FLOATING_REMOTE_STATE");
+        if (data) {
+          lastPushAtRef.current = Date.now();
+          onSyncState?.(data);
         }
-        chrome.runtime.sendMessage(
-          { type: "GET_FLOATING_REMOTE_STATE" },
-          (resp) => {
-            void chrome.runtime.lastError;
-            if (
-              resp?.ok &&
-              resp.data &&
-              typeof resp.data === "object" &&
-              "visible" in resp.data &&
-              "expanded" in resp.data &&
-              "gatewayOnline" in resp.data
-            ) {
-              lastPushAtRef.current = Date.now();
-              onSyncState?.(resp.data as FloatingRemotePayload);
-            }
-          }
-        );
-      } catch {
-        // Ignore if extension context has been invalidated
-      }
+      });
     };
 
     const intervalId = window.setInterval(pingIfStale, 3500);
@@ -170,7 +155,7 @@ export function FloatingRemote({
   const media = status.media;
   const isPlaying = status.transport_state === "PLAYING";
   const badge = resolvePlaybackBadge(status.transport_state, gatewayOnline);
-  const tvName = status.device?.name || "雷鸟电视";
+  const tvName = status.device?.name || "智能电视";
 
   const livePos =
     Number.isFinite(status.position) && status.position >= 0
@@ -182,8 +167,6 @@ export function FloatingRemote({
       : duration > 0
         ? Math.min(livePos, duration)
         : livePos;
-  const seekPercent =
-    duration > 0 ? Math.min(100, Math.max(0, (displayPos / duration) * 100)) : 0;
 
   const liveVol =
     Number.isFinite(status.volume) && status.volume >= 0
@@ -192,12 +175,19 @@ export function FloatingRemote({
   const displayVol =
     volSlider.dragValue !== null ? volSlider.dragValue : liveVol;
   const muted = Boolean(status.muted);
-  const volumeFillPercent = muted ? 0 : displayVol;
+  const sliderVol =
+    volSlider.dragValue !== null ? volSlider.dragValue : muted ? 0 : displayVol;
 
   const handleDragPointerDown = (e: ReactPointerEvent<HTMLElement>) => {
     if (e.button !== 0) return;
     const target = e.target as HTMLElement | null;
-    if (target?.closest("button, input, [data-no-drag='true']")) return;
+    if (
+      target?.closest(
+        "button, input, select, [role='slider'], [data-no-drag='true']"
+      )
+    ) {
+      return;
+    }
     const shell = shellRef.current;
     if (!shell) return;
 
@@ -248,104 +238,108 @@ export function FloatingRemote({
     setIsDragging(false);
   };
 
-  const shellStyle: CSSProperties = pos
-    ? { left: `${Math.round(pos.x)}px`, top: `${Math.round(pos.y)}px` }
-    : { right: "20px", bottom: "20px" };
-
   return (
-    <div className={isDark ? "sc-root dark" : "sc-root"}>
-      <div className="sc-overlay-root">
+    <div
+      ref={shellRef}
+      className={cn(
+        "pointer-events-auto fixed select-none",
+        pos ? "top-0 left-0" : "right-5 bottom-5"
+      )}
+      style={
+        pos
+          ? {
+              transform: `translate3d(${Math.round(pos.x)}px, ${Math.round(pos.y)}px, 0)`,
+            }
+          : undefined
+      }
+      role="region"
+      aria-label="SniffCast 电视悬浮遥控器"
+    >
+      {isExpanded ? (
+        <FloatingRemoteCard
+          status={status}
+          gatewayOnline={gatewayOnline}
+          tvName={tvName}
+          badge={badge}
+          isPlaying={isPlaying}
+          isDragging={isDragging}
+          controlsDisabled={controlsDisabled}
+          duration={duration}
+          displayPos={displayPos}
+          dragSeek={seekSlider.dragValue}
+          displayVol={displayVol}
+          sliderVol={sliderVol}
+          muted={muted}
+          onCommand={onCommand}
+          onSetUi={onSetUi}
+          onDragPointerDown={handleDragPointerDown}
+          onDragPointerMove={handleDragPointerMove}
+          onDragPointerEnd={handleDragPointerEnd}
+          onSeekPointerDown={seekSlider.handlePointerDown}
+          onSeekValueChange={seekSlider.handleValueChange}
+          onVolumePointerDown={volSlider.handlePointerDown}
+          onVolumeValueChange={volSlider.handleValueChange}
+        />
+      ) : (
         <div
-          ref={shellRef}
-          className={
-            isDragging ? "sc-floating-shell is-dragging" : "sc-floating-shell"
-          }
-          style={shellStyle}
-          role="region"
-          aria-label="SniffCast 电视悬浮遥控器"
-        >
-          {isExpanded ? (
-            <FloatingRemoteCard
-              status={status}
-              gatewayOnline={gatewayOnline}
-              tvName={tvName}
-              badge={badge}
-              isPlaying={isPlaying}
-              controlsDisabled={controlsDisabled}
-              duration={duration}
-              displayPos={displayPos}
-              dragSeek={seekSlider.dragValue}
-              seekPercent={seekPercent}
-              displayVol={displayVol}
-              muted={muted}
-              volumeFillPercent={volumeFillPercent}
-              onCommand={onCommand}
-              onSetUi={onSetUi}
-              onDragPointerDown={handleDragPointerDown}
-              onDragPointerMove={handleDragPointerMove}
-              onDragPointerEnd={handleDragPointerEnd}
-              onSeekPointerDown={seekSlider.handlePointerDown}
-              onSeekChange={seekSlider.handleChange}
-              onVolumePointerDown={volSlider.handlePointerDown}
-              onVolumeChange={volSlider.handleChange}
-            />
-          ) : (
-            <div
-              className="sc-pill"
-              onPointerDown={handleDragPointerDown}
-              onPointerMove={handleDragPointerMove}
-              onPointerUp={handleDragPointerEnd}
-              onPointerCancel={handleDragPointerEnd}
-              title={`${tvName} · ${media.title}（按住拖动）`}
-            >
-              <span className="sc-pill-status">
-                <span className="sc-grip" aria-hidden="true">
-                  <GripVertical size={12} strokeWidth={2} />
-                </span>
-                <span className={`sc-dot ${badge.kind}`} />
-                <span className="sc-pill-time">
-                  {formatDuration(displayPos)}
-                </span>
-              </span>
-
-              <span className="sc-pill-divider" aria-hidden="true" />
-
-              <button
-                type="button"
-                className="sc-btn sc-pill-play-btn"
-                disabled={controlsDisabled}
-                onClick={() => onCommand(isPlaying ? "pause" : "play")}
-                title={isPlaying ? "暂停" : "播放"}
-                aria-label={isPlaying ? "暂停" : "播放"}
-                data-no-drag="true"
-              >
-                {isPlaying ? (
-                  <Pause size={13} strokeWidth={2.5} fill="currentColor" />
-                ) : (
-                  <Play
-                    size={13}
-                    strokeWidth={2.5}
-                    fill="currentColor"
-                    style={{ marginLeft: "1px" }}
-                  />
-                )}
-              </button>
-
-              <button
-                type="button"
-                className="sc-btn sc-pill-expand-btn"
-                onClick={() => onSetUi({ expanded: true })}
-                title="展开悬浮遥控器"
-                aria-label="展开"
-                data-no-drag="true"
-              >
-                <ChevronUp size={13} strokeWidth={2.3} />
-                <span>展开</span>
-              </button>
-            </div>
+          className={cn(
+            "inline-flex h-10 touch-none items-center gap-1.5 rounded-full border border-border bg-card/95 pr-1.5 pl-2.5 text-card-foreground shadow-xl backdrop-blur-xl",
+            isDragging ? "cursor-grabbing" : "cursor-grab"
           )}
+          onPointerDown={handleDragPointerDown}
+          onPointerMove={handleDragPointerMove}
+          onPointerUp={handleDragPointerEnd}
+          onPointerCancel={handleDragPointerEnd}
+          title={`${tvName} · ${media.title}（按住拖动）`}
+        >
+          <span className="inline-flex items-center gap-1.5 pr-0.5">
+            <span
+              className="inline-flex shrink-0 items-center text-muted-foreground/60"
+              aria-hidden="true"
+            >
+              <GripVertical className="size-3" />
+            </span>
+            <span className={cn("size-2 shrink-0 rounded-full", badge.dotClass)} />
+            <span className="text-xs leading-none font-semibold tracking-tight text-foreground tabular-nums">
+              {formatDuration(displayPos)}
+            </span>
+          </span>
+
+          <span className="h-4 w-px shrink-0 bg-border" aria-hidden="true" />
+
+          <Button
+            type="button"
+            variant="default"
+            size="icon-sm"
+            className="size-7 rounded-full bg-primary text-primary-foreground shadow-sm hover:bg-primary/90"
+            disabled={controlsDisabled}
+            onClick={() => onCommand(isPlaying ? "pause" : "play")}
+            title={isPlaying ? "暂停" : "播放"}
+            aria-label={isPlaying ? "暂停" : "播放"}
+            data-no-drag="true"
+          >
+            {isPlaying ? (
+              <Pause className="size-3.5 fill-current" />
+            ) : (
+              <Play className="ml-px size-3.5 fill-current" />
+            )}
+          </Button>
+
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            className="h-7 gap-1 rounded-full px-2.5 text-[11px] font-semibold"
+            onClick={() => onSetUi({ expanded: true })}
+            title="展开悬浮遥控器"
+            aria-label="展开"
+            data-no-drag="true"
+          >
+            <ChevronUp className="size-3.5" />
+            <span>展开</span>
+          </Button>
         </div>
-      </div>
+      )}
     </div>
   );
 }

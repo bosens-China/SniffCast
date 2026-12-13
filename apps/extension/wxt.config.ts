@@ -24,7 +24,7 @@ export default defineConfig({
   manifest: {
     name: "SniffCast 嗅投",
     description:
-      "网页视频流 / blob 源嗅探、YouTube 4K 直投、磁力链接秒播到雷鸟 DLNA 电视",
+      "网页视频流 / blob 源嗅探、YouTube 4K 直投、磁力链接秒播到智能电视与 DLNA 设备",
     version: "0.1.0",
     permissions: [
       "storage",

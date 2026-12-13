@@ -12,6 +12,30 @@ const YT_HOSTS = new Set([
 
 const HEX_INFOHASH_RE = /^[a-fA-F0-9]{40}$/;
 const BASE32_INFOHASH_RE = /^[a-zA-Z2-7]{32}$/;
+const BRACKETED_MAGNET_SIZE_RE =
+  /[[【(（]\s*(\d+(?:\.\d+)?)\s*(TiB|GiB|MiB|TB|GB|MB|T|G|M)\s*[\]】)）]/i;
+const EXPLICIT_MAGNET_SIZE_RE =
+  /(?:^|[\s\-_.,|/:])(\d+(?:\.\d+)?)\s*(TiB|GiB|MiB|TB|GB|MB)(?=$|[\s\-_.,|/:\]】)）])/i;
+
+export function extractSizeFromMagnetLabel(label: string): string | undefined {
+  if (!label) return undefined;
+  const match =
+    label.match(BRACKETED_MAGNET_SIZE_RE) || label.match(EXPLICIT_MAGNET_SIZE_RE);
+  if (!match) return undefined;
+
+  const num = Number(match[1]);
+  if (!Number.isFinite(num) || num <= 0 || num >= 100_000) {
+    return undefined;
+  }
+
+  const rawUnit = match[2].toUpperCase();
+  const unit = rawUnit.startsWith("T")
+    ? "TB"
+    : rawUnit.startsWith("G")
+      ? "GB"
+      : "MB";
+  return `${match[1]} ${unit}`;
+}
 
 export function cleanYouTubeTitle(rawTitle: string): string {
   return rawTitle
@@ -50,7 +74,7 @@ export function parseYouTubeUrl(
     }
 
     videoId = videoId.trim();
-    if (!videoId || !/^[a-zA-Z0-9_-]{6,20}$/.test(videoId)) {
+    if (!videoId || !/^[a-zA-Z0-9_-]{11}$/.test(videoId)) {
       return null;
     }
 
@@ -128,6 +152,9 @@ export function parseMagnetUri(
   const infoHash = rawHash.toUpperCase();
   if (!displayName) {
     displayName = `磁力资源 ${infoHash.slice(0, 8)}`;
+  }
+  if (!sizeText) {
+    sizeText = extractSizeFromMagnetLabel(displayName);
   }
 
   return {

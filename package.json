@@ -9,7 +9,7 @@
     "start": "pnpm --filter @sniffcast/gateway start",
     "start:gateway": "pnpm --filter @sniffcast/gateway start",
     "setup:gateway": "pnpm --filter @sniffcast/gateway setup",
-    "build": "pnpm --filter @sniffcast/extension build",
+    "build": "pnpm --filter @sniffcast/extension build && pnpm --filter @sniffcast/extension run build:remote",
     "build:ext": "pnpm --filter @sniffcast/extension build",
     "zip:ext": "pnpm --filter @sniffcast/extension zip",
     "lint": "pnpm run lint:web && pnpm run lint:gateway",
@@ -21,7 +21,7 @@
     "check": "pnpm run lint && pnpm run typecheck && pnpm run test",
     "test": "pnpm run test:gateway && pnpm run test:ext",
     "test:gateway": "pnpm --filter @sniffcast/gateway test",
-    "test:ext": "node --test apps/extension/tests/sniffer.test.mjs apps/extension/tests/remoteSessions.test.mjs",
+    "test:ext": "node --test \"apps/extension/tests/*.test.mjs\"",
     "probe:tv": "pnpm --filter @sniffcast/gateway probe"
   },
   "devDependencies": {
