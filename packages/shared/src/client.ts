@@ -1,9 +1,11 @@
 import type { TestCastMode } from "./constants";
 import type {
+  BrowserAuthStatus,
   CastDirectPayload,
   CastJobKind,
   CastMagnetPayload,
   CastProxyPayload,
+  CastSniffMediaPayload,
   CastYouTubePayload,
   DeviceCapabilities,
   DlnaDevice,
@@ -13,6 +15,7 @@ import type {
   MagnetFileItem,
   PlaybackStatus,
   RemoteCommandType,
+  SniffJobSnapshot,
   YouTubeInspectResponse,
   YouTubeQuality,
 } from "./types";
@@ -98,6 +101,7 @@ export class GatewayClient {
   private getRequestTimeoutMs(path: string): number {
     if (
       path.startsWith("/api/cast/") ||
+      path.startsWith("/api/sniff/") ||
       path.startsWith("/api/youtube/inspect") ||
       path.startsWith("/api/magnet/inspect")
     ) {
@@ -171,80 +175,37 @@ export class GatewayClient {
     );
   }
 
-  health() {
-    return this.request<GatewayHealth>("/api/health");
-  }
-
-  getConfig() {
-    return this.request<GatewayConfigResponse>("/api/config");
-  }
-
+  health() { return this.request<GatewayHealth>("/api/health"); }
+  getConfig() { return this.request<GatewayConfigResponse>("/api/config"); }
   updateConfig(patch: GatewayConfigPatch) {
     return this.post<GatewayConfigResponse>("/api/config", { ...patch });
   }
-
-  listDevices() {
-    return this.request<DeviceListResponse>("/api/devices");
-  }
-
+  listDevices() { return this.request<DeviceListResponse>("/api/devices"); }
   scanDevices(timeout?: number) {
-    const qs = timeout ? `?timeout=${timeout}` : "";
-    return this.post<DeviceListResponse>(`/api/devices/scan${qs}`);
+    return this.post<DeviceListResponse>(`/api/devices/scan${timeout ? `?timeout=${timeout}` : ""}`);
   }
-
   addDevice(target: string) {
-    return this.post<DeviceListResponse & { device: DlnaDevice }>(
-      "/api/devices/add",
-      { target }
-    );
+    return this.post<DeviceListResponse & { device: DlnaDevice }>("/api/devices/add", { target });
   }
-
   removeDevice(target: string) {
-    return this.post<DeviceListResponse & { ok: boolean }>(
-      "/api/devices/remove",
-      { target }
-    );
+    return this.post<DeviceListResponse & { ok: boolean }>("/api/devices/remove", { target });
   }
-
   selectDevice(target: string) {
-    return this.post<{ selected: DlnaDevice; status: PlaybackStatus }>(
-      "/api/devices/select",
-      { target }
-    );
+    return this.post<{ selected: DlnaDevice; status: PlaybackStatus }>("/api/devices/select", { target });
   }
-
   getCapabilities(refresh = false) {
-    return this.request<DeviceCapabilities>(
-      `/api/devices/capabilities?refresh=${refresh}`
-    );
+    return this.request<DeviceCapabilities>(`/api/devices/capabilities?refresh=${refresh}`);
   }
-
   getStatus(deviceTarget?: string) {
     const qs = deviceTarget ? `?device=${encodeURIComponent(deviceTarget)}` : "";
     return this.request<PlaybackStatus>(`/api/status${qs}`);
   }
-
-  castDirect(payload: CastDirectPayload) {
-    return this.post<PlaybackStatus>("/api/cast/url", { ...payload });
-  }
-
-  castProxy(payload: CastProxyPayload) {
-    return this.post<PlaybackStatus>("/api/cast/proxy", { ...payload });
-  }
-
-  castYouTube(payload: CastYouTubePayload) {
-    return this.post<PlaybackStatus>("/api/cast/youtube", { ...payload });
-  }
-
-  castMagnet(payload: CastMagnetPayload) {
-    return this.post<PlaybackStatus>("/api/cast/magnet", { ...payload });
-  }
-
+  castDirect(payload: CastDirectPayload) { return this.post<PlaybackStatus>("/api/cast/url", { ...payload }); }
+  castProxy(payload: CastProxyPayload) { return this.post<PlaybackStatus>("/api/cast/proxy", { ...payload }); }
+  castYouTube(payload: CastYouTubePayload) { return this.post<PlaybackStatus>("/api/cast/youtube", { ...payload }); }
+  castMagnet(payload: CastMagnetPayload) { return this.post<PlaybackStatus>("/api/cast/magnet", { ...payload }); }
   castTest(mode: TestCastMode = "mp4", deviceTarget?: string) {
-    return this.post<PlaybackStatus>(
-      "/api/cast/test",
-      withDeviceTarget({ mode }, deviceTarget)
-    );
+    return this.post<PlaybackStatus>("/api/cast/test", withDeviceTarget({ mode }, deviceTarget));
   }
 
   /** Dispatch a cast job by kind; shared by the background worker and the popup fallback. */
@@ -302,33 +263,13 @@ export class GatewayClient {
     );
   }
 
-  play(deviceTarget?: string) {
-    return this.control("play", {}, deviceTarget);
-  }
-
-  pause(deviceTarget?: string) {
-    return this.control("pause", {}, deviceTarget);
-  }
-
-  stop(deviceTarget?: string) {
-    return this.control("stop", {}, deviceTarget);
-  }
-
-  seek(seconds: number, deviceTarget?: string) {
-    return this.control("seek", { seconds }, deviceTarget);
-  }
-
-  seekRelative(delta: number, deviceTarget?: string) {
-    return this.control("seek_relative", { delta }, deviceTarget);
-  }
-
-  setVolume(volume: number, deviceTarget?: string) {
-    return this.control("volume", { volume }, deviceTarget);
-  }
-
-  setMute(muted: boolean, deviceTarget?: string) {
-    return this.control("mute", { muted }, deviceTarget);
-  }
+  play(deviceTarget?: string) { return this.control("play", {}, deviceTarget); }
+  pause(deviceTarget?: string) { return this.control("pause", {}, deviceTarget); }
+  stop(deviceTarget?: string) { return this.control("stop", {}, deviceTarget); }
+  seek(seconds: number, deviceTarget?: string) { return this.control("seek", { seconds }, deviceTarget); }
+  seekRelative(delta: number, deviceTarget?: string) { return this.control("seek_relative", { delta }, deviceTarget); }
+  setVolume(volume: number, deviceTarget?: string) { return this.control("volume", { volume }, deviceTarget); }
+  setMute(muted: boolean, deviceTarget?: string) { return this.control("mute", { muted }, deviceTarget); }
 
   /** Map a floating-remote command onto the matching control endpoint. */
   sendCommand(command: RemoteCommandType, value?: number | boolean, deviceTarget?: string) {
@@ -348,6 +289,38 @@ export class GatewayClient {
       default:
         return Promise.reject(new Error(`Unsupported remote command: ${String(command)}`));
     }
+  }
+
+  createSniffJob(payload: { url: string; force_browser?: boolean }) {
+    return this.post<SniffJobSnapshot>("/api/sniff/jobs", { ...payload });
+  }
+
+  getSniffJob(jobId: string) {
+    return this.request<SniffJobSnapshot>(`/api/sniff/jobs/${encodeURIComponent(jobId)}`);
+  }
+
+  cancelSniffJob(jobId: string) {
+    return this.post<SniffJobSnapshot>(`/api/sniff/jobs/${encodeURIComponent(jobId)}/cancel`);
+  }
+
+  castSniffMedia(payload: CastSniffMediaPayload) {
+    return this.post<PlaybackStatus>("/api/sniff/cast", { ...payload });
+  }
+
+  getBrowserAuthStatus() {
+    return this.request<BrowserAuthStatus>("/api/sniff/auth/status");
+  }
+
+  openBrowserAuth(url?: string) {
+    return this.post<BrowserAuthStatus>("/api/sniff/auth/open", { url });
+  }
+
+  completeBrowserAuth() {
+    return this.post<BrowserAuthStatus>("/api/sniff/auth/complete");
+  }
+
+  clearBrowserAuth() {
+    return this.post<BrowserAuthStatus>("/api/sniff/auth/clear");
   }
 
   listHistory() {

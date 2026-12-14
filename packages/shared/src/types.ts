@@ -342,3 +342,48 @@ export interface TabCastSessionInfo {
   status: PlaybackStatus;
   gatewayOnline: boolean;
 }
+
+export type SniffInputKind = "youtube" | "magnet" | "direct_media" | "webpage";
+
+export type SniffJobState =
+  | "queued"
+  | "running"
+  | "auth_required"
+  | "completed"
+  | "failed"
+  | "cancelled";
+
+export interface SniffJobSnapshot {
+  job_id: string;
+  url: string;
+  page_title: string;
+  input_kind: SniffInputKind;
+  status: SniffJobState;
+  stage: string;
+  error: string | null;
+  auth_suspected: boolean;
+  auth_hint: string | null;
+  youtube: YouTubeInspectResponse | null;
+  media: SniffedMedia[];
+  magnets: MagnetCandidate[];
+  video_summary: PageVideoSummary;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface BrowserAuthStatus {
+  window_open: boolean;
+  target_url: string | null;
+  has_profile: boolean;
+  has_cookies_txt: boolean;
+  chrome_available: boolean;
+  updated_at: number;
+}
+
+export interface CastSniffMediaPayload {
+  job_id: string;
+  media_id: string;
+  variant_url?: string;
+  title?: string;
+  device_target?: string;
+}
