@@ -10,15 +10,12 @@ from typing import Any
 from unittest.mock import patch
 from urllib.parse import urlparse
 
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
-
 from backend.core.config import config_manager
 from backend.core.http import HLS_MIME_TYPE
 from backend.proxy.manager import ProxyManager
 from backend.proxy.models import MAX_CACHED_SEGMENTS, CachedSegment
-from backend.proxy.routes import router as proxy_router
 from tests.helpers import start_loopback_server
+from tests.proxy.client import proxy_test_client
 
 
 class _FlakyHlsUpstreamState:
@@ -90,21 +87,15 @@ class TestProxyHlsPrefetchAndRetry(unittest.TestCase):
 
         state = _FlakyHlsUpstreamState()
         server, upstream_base = start_loopback_server(_make_flaky_hls_handler(state, segments, playlist))
-        port = server.server_address[1]
-        _ = upstream_base
-
         mgr = ProxyManager(prefetch_ahead=3, prefetch_local=True)
-        app = FastAPI()
-        app.include_router(proxy_router)
 
         try:
             with (
                 patch.object(config_manager.config, "lan_ip", "192.168.31.240"),
-                patch("backend.proxy.manager.proxy_manager", mgr),
-                TestClient(app) as client,
+                proxy_test_client(mgr) as client,
             ):
                 proxy_url = mgr.register_stream(
-                    f"http://127.0.0.1:{port}/hls/index.m3u8",
+                    f"{upstream_base}/hls/index.m3u8",
                     format="hls",
                 )
                 m3u8_resp = client.get(urlparse(proxy_url).path)
@@ -144,7 +135,6 @@ class TestProxyHlsPrefetchAndRetry(unittest.TestCase):
                 self.assertEqual(state.hits.get("/hls/seg1.ts"), 2)
                 self.assertEqual(state.hits.get("/hls/seg4.ts"), 2)
         finally:
-            mgr.clear_sessions()
             server.shutdown()
             server.server_close()
 

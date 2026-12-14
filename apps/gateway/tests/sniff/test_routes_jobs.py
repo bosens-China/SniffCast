@@ -180,6 +180,7 @@ class SniffJobsRoutesTests(unittest.TestCase):
         app.dependency_overrides[get_proxy_manager] = lambda: self.proxy_mgr
         app.dependency_overrides[get_dlna_controller] = lambda: self.fake_dlna
         self.client = TestClient(app)
+        self.addCleanup(self.client.close)
 
     def tearDown(self) -> None:
         app.dependency_overrides.clear()
@@ -306,6 +307,7 @@ class SniffJobsRoutesTests(unittest.TestCase):
 
     def test_webpage_sniff_master_preserved_and_variant_allowlist_and_cookie_scoping(self) -> None:
         with (
+            patch.object(self.proxy_mgr, "probe_hls_duration", return_value=45.0),
             patch("backend.sniff.manager.validate_public_http_url_async", side_effect=lambda u, **_: u),
             patch("backend.sniff.providers.helpers.dispatch.validate_public_http_url_async", side_effect=lambda u, **_: u),
         ):

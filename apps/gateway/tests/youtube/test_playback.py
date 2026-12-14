@@ -63,7 +63,9 @@ class PlaybackPolicyTests(unittest.IsolatedAsyncioTestCase):
             patch.object(ctrl, "get_status", return_value={}),
             patch("backend.dlna.controller.asyncio.sleep", new=AsyncMock()),
         ):
-            await ctrl._deferred_seek(21, URL)
+            with self.assertLogs("sniffcast.dlna", level="WARNING") as logs:
+                await ctrl._deferred_seek(21, URL)
+            self.assertIn("YouTube resume failed", logs.output[0])
             self.assertTrue(ctrl.resume_failed)
             self.assertEqual(ctrl._dmr.async_seek_rel_time.await_count, 3)
             ctrl._dmr.async_seek_rel_time.side_effect = None
@@ -237,8 +239,10 @@ class PlaybackLifecycleTests(unittest.IsolatedAsyncioTestCase):
             proc.wait.return_value = code
             self.engine._spawn_ffmpeg.side_effect = None
             self.engine._spawn_ffmpeg.return_value = proc
-            await self.engine.cast_youtube(URL, sponsorblock=False)
-            await asyncio.wait_for(self.engine._mux.task, 1)
+            with self.assertLogs("sniffcast.youtube", level="WARNING") as logs:
+                await self.engine.cast_youtube(URL, sponsorblock=False)
+                await asyncio.wait_for(self.engine._mux.task, 1)
+            self.assertIn("YouTube mux error", logs.output[0])
             h = self.engine.get_stream_health()
             self.assertEqual(h["status"], "interrupted")
             self.assertFalse(h["complete"])

@@ -95,6 +95,7 @@ class SniffAuthAndWsTests(unittest.TestCase):
         )
         fake_extract = AsyncMock(return_value=fake_info)
         client = TestClient(app)
+        self.addCleanup(client.close)
         with (
             patch("backend.youtube.routes.load_saved_cookies_txt", return_value="# Netscape\ncookie_fallback"),
             patch("backend.youtube.routes.yt_extractor.extract_video_info", fake_extract),
@@ -213,6 +214,7 @@ class SniffAuthAndWsTests(unittest.TestCase):
         # Empty export removes stale cookies.txt
         self.auth_mgr._cookie_exporter = AsyncMock(return_value=[])
         client = TestClient(app)
+        self.addCleanup(client.close)
         resp = client.post("/api/sniff/auth/complete")
         self.assertEqual(resp.status_code, 200)
         self.assertFalse(resp.json()["has_cookies_txt"])
@@ -220,12 +222,17 @@ class SniffAuthAndWsTests(unittest.TestCase):
 
         # Export failure raises HTTP 500 instead of silently succeeding
         self.auth_mgr._cookie_exporter = AsyncMock(side_effect=OSError("profile locked"))
-        err_resp = client.post("/api/sniff/auth/complete")
+        with self.assertLogs("sniffcast.sniff", level="WARNING") as logs:
+            err_resp = client.post("/api/sniff/auth/complete")
+        self.assertIn("profile locked", logs.output[0])
+        self.assertIn("Failed to complete Chrome login", logs.output[-1])
         self.assertEqual(err_resp.status_code, 500)
         self.assertIn("导出浏览器登录凭据失败", err_resp.json()["detail"])
 
         # Background watcher export failure stays safe (does not crash)
-        res = asyncio.run(self.auth_mgr._run_cookie_export(raise_on_error=False))
+        with self.assertLogs("sniffcast.sniff.auth", level="WARNING") as logs:
+            res = asyncio.run(self.auth_mgr._run_cookie_export(raise_on_error=False))
+        self.assertIn("profile locked", logs.output[0])
         self.assertFalse(res)
 
 
