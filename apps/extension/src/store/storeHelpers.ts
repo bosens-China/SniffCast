@@ -2,7 +2,6 @@ import {
   GatewayClient,
   type ActiveCastJob,
   type DlnaDevice,
-  type PlaybackStatus,
   type TabCastSessionInfo,
 } from "@sniffcast/shared";
 import { resolveDeviceKey } from "@/lib/remoteSessions";
@@ -133,28 +132,4 @@ export function resolveTargetDeviceForTab(params: {
   }
 
   return fallbackSelected ?? devices[0] ?? null;
-}
-
-export function upsertMockTabSession(
-  sessions: TabCastSessionInfo[],
-  tabId: number,
-  device: DlnaDevice,
-  status: PlaybackStatus
-): TabCastSessionInfo[] {
-  const deviceKey = resolveDeviceKey(device);
-  const kept = sessions.filter(
-    (s) => s.tabId !== tabId && s.deviceKey !== deviceKey
-  );
-  return [
-    ...kept,
-    {
-      tabId,
-      deviceKey,
-      deviceName: device.name,
-      visible: true,
-      expanded: true,
-      status,
-      gatewayOnline: true,
-    },
-  ];
 }

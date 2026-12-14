@@ -76,12 +76,6 @@ interface ProtocolMap {
   GET_ACTIVE_CAST_JOB(): ActiveCastJob | null;
   CLEAR_CAST_JOB(): void;
   GET_TAB_CAST_SESSIONS(): TabCastSessionInfo[];
-  CAST_STARTED(data: {
-    status: PlaybackStatus;
-    tabId?: number;
-    deviceTarget?: string;
-    expand?: boolean;
-  }): FloatingRemotePayload;
   SHOW_FLOATING_REMOTE(data: { tabId?: number; expand?: boolean }): FloatingRemotePayload;
   GET_YOUTUBE_COOKIES(): string | null;
   GET_ACTIVE_TAB_SNAPSHOT(): TabSniffSnapshot | null;

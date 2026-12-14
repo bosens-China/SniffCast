@@ -1,8 +1,7 @@
 import { parseMagnetUri } from "@sniffcast/shared";
-import { MOCK_STATUS, MOCK_TAB_SNAPSHOT } from "../mocks";
 import { gatewayClient } from "../storeHelpers";
 import type { AppState, StoreGet, StoreSet } from "../storeTypes";
-import { applyMockCast, dispatchCast } from "./castDispatch";
+import { dispatchCast } from "./castDispatch";
 
 type MagnetHistoryActionKeys =
   | "inspectMagnet"
@@ -17,20 +16,6 @@ export function createMagnetHistoryActions(
 ): Pick<AppState, MagnetHistoryActionKeys> {
   return {
     async inspectMagnet(magnetUri, infoHash) {
-      if (get().mockMode) {
-        const m = MOCK_TAB_SNAPSHOT.magnets.find(
-          (x) => x.infoHash === infoHash
-        );
-        if (m?.files) {
-          set({
-            magnetFilesByHash: {
-              ...get().magnetFilesByHash,
-              [infoHash]: m.files,
-            },
-          });
-        }
-        return;
-      }
       set({ busyAction: `inspect_${infoHash}` });
       try {
         const res = await gatewayClient.inspectMagnet(magnetUri);
@@ -55,28 +40,6 @@ export function createMagnetHistoryActions(
         get().showToast("请先在顶部扫描并连接电视", "error");
         return;
       }
-      if (get().mockMode) {
-        applyMockCast(
-          set,
-          get,
-          {
-            ...(get().status || MOCK_STATUS),
-            transport_state: "PLAYING",
-            position: 0,
-            duration: 7200,
-            media: { url: magnetUri, title, source_type: "magnet" },
-            magnet_stats: {
-              downloadSpeedBytes: 12_500_000,
-              peers: 36,
-              preloadPercent: 100,
-              activeFileIndex: fileIndex ?? 0,
-            },
-          },
-          `磁力秒播已启动：${title}`
-        );
-        return;
-      }
-
       const parsed = parseMagnetUri(magnetUri, "manual");
       const busyKey = `magnet_${magnetUri.slice(0, 32)}`;
       await dispatchCast(set, get, {
@@ -103,22 +66,6 @@ export function createMagnetHistoryActions(
         return;
       }
       const title = `SniffCast 本地测试 (${mode})`;
-      if (get().mockMode) {
-        applyMockCast(
-          set,
-          get,
-          {
-            ...(get().status || MOCK_STATUS),
-            transport_state: "PLAYING",
-            position: 0,
-            duration: 30,
-            media: { url: `mock://test/${mode}`, title, source_type: "test" },
-            magnet_stats: null,
-          },
-          "测试视频已推送（模拟模式）"
-        );
-        return;
-      }
       const targetKey = `test_${mode}`;
       await dispatchCast(set, get, {
         kind: "test",
@@ -138,28 +85,6 @@ export function createMagnetHistoryActions(
         get().showToast("请先连接电视", "error");
         return;
       }
-      if (get().mockMode) {
-        set({ settingsOpen: false });
-        applyMockCast(
-          set,
-          get,
-          {
-            ...(get().status || MOCK_STATUS),
-            transport_state: "PLAYING",
-            position: item.position,
-            duration: item.duration,
-            media: {
-              url: item.url,
-              title: item.title,
-              source_type: item.source_type,
-            },
-            magnet_stats: null,
-          },
-          `正在续播：${item.title}`
-        );
-        return;
-      }
-
       await dispatchCast(set, get, {
         kind: "resume",
         targetKey: item.id,
@@ -181,10 +106,6 @@ export function createMagnetHistoryActions(
     },
 
     async deleteHistory(id) {
-      if (get().mockMode) {
-        set({ history: get().history.filter((h) => h.id !== id) });
-        return;
-      }
       try {
         await gatewayClient.deleteHistory(id);
         set({ history: get().history.filter((h) => h.id !== id) });

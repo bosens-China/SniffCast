@@ -1,6 +1,5 @@
 import type {
   ActiveCastJob,
-  PlaybackStatus,
   TabCastSessionInfo,
   TabSniffSnapshot,
 } from "@sniffcast/shared";
@@ -56,17 +55,6 @@ export function startCast(req: StartCastRequest): Promise<StartCastResponse | un
 export async function clearCastJob(): Promise<void> {
   if (!hasExtensionRuntime()) return;
   await sendWithTimeout(() => sendMessage("CLEAR_CAST_JOB"), 800);
-}
-
-export async function notifyCastStarted(
-  status: PlaybackStatus,
-  tabId?: number,
-  deviceTarget?: string
-): Promise<void> {
-  if (!hasExtensionRuntime()) return;
-  await sendWithTimeout(() =>
-    sendMessage("CAST_STARTED", { status, tabId, deviceTarget, expand: true })
-  );
 }
 
 export async function showFloatingRemote(tabId?: number): Promise<void> {

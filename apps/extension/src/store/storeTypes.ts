@@ -32,7 +32,6 @@ export interface AppState {
   gatewayUrl: string;
   gatewayOnline: boolean;
   gatewayError: string | null;
-  mockMode: boolean;
   theme: ThemeMode;
   activeTab: MainTab;
   settingsOpen: boolean;
@@ -65,7 +64,6 @@ export interface AppState {
   setTheme: (mode: ThemeMode) => Promise<void>;
   cycleTheme: () => Promise<void>;
   setGatewayUrl: (url: string) => Promise<void>;
-  setMockMode: (enabled: boolean) => Promise<void>;
   showToast: (
     text: string,
     tone?: "info" | "loading" | "success" | "error"

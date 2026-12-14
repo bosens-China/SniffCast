@@ -2,19 +2,16 @@ import {
   isLoopbackGatewayUrl,
   type ActiveCastJob,
   type CastJobKind,
-  type PlaybackStatus,
 } from "@sniffcast/shared";
 import {
   fetchYouTubeCookies,
   hasExtensionRuntime,
-  notifyCastStarted,
   startCast,
 } from "@/lib/runtime/bridge";
 import {
   gatewayClient,
   persistGatewayCacheFromState,
   shouldEmitCastNotice,
-  upsertMockTabSession,
 } from "../storeHelpers";
 import type { StoreGet, StoreSet } from "../storeTypes";
 
@@ -35,7 +32,7 @@ export interface DispatchCastParams {
  * Unified cast dispatcher for popup & sidepanel actions:
  * - Inside the Chrome extension runtime, hands the job to the background service worker
  *   (`START_CAST`) so it survives popup closure and keeps per-tab floating remotes in sync.
- * - Outside the extension runtime (standalone Vite preview), calls `gatewayClient.castJob` directly.
+ * - Without a service worker, sends the same request directly to the gateway.
  */
 export async function dispatchCast(
   set: StoreSet,
@@ -122,7 +119,6 @@ export async function dispatchCast(
     const status = await gatewayClient.castJob(params.kind, payload, deviceTarget);
     set({ status });
     get().showToast(params.successMessage, "success");
-    await notifyCastStarted(status, tabId, deviceTarget);
   } catch (err) {
     if (inExtension) set({ activeCastJob: null });
     get().showToast(
@@ -132,24 +128,4 @@ export async function dispatchCast(
   } finally {
     set({ busyAction: null });
   }
-}
-
-export function applyMockCast(
-  set: StoreSet,
-  get: StoreGet,
-  nextStatus: PlaybackStatus,
-  toastText: string
-): void {
-  const device = get().selectedDevice;
-  const tabId = get().tabSnapshot?.tabId ?? 1;
-  const withDevice: PlaybackStatus = {
-    ...nextStatus,
-    device: device ?? nextStatus.device,
-  };
-  const nextSessions = device
-    ? upsertMockTabSession(get().tabCastSessions, tabId, device, withDevice)
-    : get().tabCastSessions;
-  set({ status: withDevice, tabCastSessions: nextSessions });
-  get().showToast(toastText, "success");
-  void notifyCastStarted(withDevice, tabId, device?.location);
 }

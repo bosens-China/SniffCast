@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import {
   Check,
   Cpu,
-  FlaskConical,
   Loader2,
   Monitor,
   Moon,
@@ -26,7 +25,6 @@ import {
   DialogTitle,
 } from "@sniffcast/ui/dialog";
 import { Input } from "@sniffcast/ui/input";
-import { Switch } from "@sniffcast/ui/switch";
 import { cn } from "@sniffcast/ui/utils";
 import { useAppStore } from "@/store/useAppStore";
 import { SettingsBackendSection } from "./SettingsBackendSection";
@@ -47,8 +45,6 @@ export function SettingsDialog() {
   const setTheme = useAppStore((s) => s.setTheme);
   const gatewayUrl = useAppStore((s) => s.gatewayUrl);
   const setGatewayUrl = useAppStore((s) => s.setGatewayUrl);
-  const mockMode = useAppStore((s) => s.mockMode);
-  const setMockMode = useAppStore((s) => s.setMockMode);
   const gatewayOnline = useAppStore((s) => s.gatewayOnline);
   const selectedDevice = useAppStore((s) => s.selectedDevice);
   const busyAction = useAppStore((s) => s.busyAction);
@@ -134,23 +130,6 @@ export function SettingsDialog() {
             </div>
           </div>
 
-          {/* Mock Preview toggle */}
-          <div className="flex items-center justify-between gap-2.5 rounded-xl border border-border bg-muted/40 px-2.5 py-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <FlaskConical className="size-4 text-muted-foreground shrink-0" />
-              <div className="min-w-0">
-                <p className="text-xs font-medium">前端模拟预览模式 (Mock)</p>
-                <p className="truncate text-[10px] text-muted-foreground">
-                  无网关或投屏设备时也可完整预览所有界面
-                </p>
-              </div>
-            </div>
-            <Switch
-              checked={mockMode}
-              onCheckedChange={(v) => void setMockMode(v)}
-            />
-          </div>
-
           <SettingsHistorySection
             history={history}
             hasSelectedDevice={Boolean(selectedDevice)}
@@ -215,7 +194,7 @@ export function SettingsDialog() {
             </div>
           </div>
 
-          {gatewayOnline && !mockMode && gatewayConfig && (
+          {gatewayOnline && gatewayConfig && (
             <SettingsBackendSection
               gatewayConfig={gatewayConfig}
               onSave={(patch) => void saveGatewayConfig(patch)}

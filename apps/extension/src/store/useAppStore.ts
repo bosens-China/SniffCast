@@ -12,11 +12,9 @@ import {
   hasExtensionRuntime,
 } from "@/lib/runtime/bridge";
 import {
-  loadCachedGatewayState,
-  loadExtensionSettings,
+  loadPopupState,
   loadSavedTheme,
-  saveCachedGatewayState,
-  saveExtensionSettings,
+  saveGatewayUrl,
   saveTheme,
 } from "@/lib/runtime/storage";
 import { applyTheme } from "@sniffcast/ui/theme";
@@ -44,7 +42,6 @@ export const useAppStore = create<AppState>((set, get) => ({
   gatewayUrl: DEFAULT_GATEWAY_URL,
   gatewayOnline: false,
   gatewayError: null,
-  mockMode: false,
   theme: "system",
   activeTab: "sniff",
   settingsOpen: false,
@@ -89,7 +86,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   async syncActiveCastJob() {
-    if (!hasExtensionRuntime() || get().mockMode) return;
+    if (!hasExtensionRuntime()) return;
     const job = await fetchActiveCastJob();
     if (job?.status === "error") {
       set({ activeCastJob: null });
@@ -103,7 +100,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   async syncTabCastSessions() {
-    if (!hasExtensionRuntime() || get().mockMode) return;
+    if (!hasExtensionRuntime()) return;
     const sessions = await fetchTabCastSessions();
     get().handleCastSessionsUpdated(sessions);
   },
@@ -181,7 +178,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   setSettingsOpen(open) {
     set({ settingsOpen: open });
-    if (open && get().gatewayOnline && !get().mockMode) {
+    if (open && get().gatewayOnline) {
       void get().loadGatewayConfig();
     }
   },
@@ -203,52 +200,25 @@ export const useAppStore = create<AppState>((set, get) => ({
     const clean = normalizeGatewayUrl(url) || DEFAULT_GATEWAY_URL;
     gatewayClient.setBaseUrl(clean);
     set({ gatewayUrl: clean });
-    await saveExtensionSettings({
-      gatewayUrl: clean,
-      mockMode: get().mockMode,
-    });
+    await saveGatewayUrl(clean);
     await get().refreshAll();
-  },
-
-  async setMockMode(enabled) {
-    set({ mockMode: enabled });
-    await saveExtensionSettings({
-      gatewayUrl: get().gatewayUrl,
-      mockMode: enabled,
-    });
-    await get().refreshAll();
-    get().showToast(enabled ? "已开启前端模拟预览模式" : "已切回真实本地网关模式");
   },
 
   async init() {
     if (get().initialized) return;
-    const [theme, settings, cached] = await Promise.all([
+    const [theme, cached] = await Promise.all([
       loadSavedTheme(),
-      loadExtensionSettings(),
-      loadCachedGatewayState(),
+      loadPopupState(),
     ]);
     applyTheme(theme);
-    gatewayClient.setBaseUrl(settings.gatewayUrl);
-
-    const migratedTab = normalizeMainTab(cached?.activeTab);
-    if (cached && cached.activeTab && cached.activeTab !== migratedTab) {
-      void saveCachedGatewayState({ ...cached, activeTab: migratedTab });
-    }
+    gatewayClient.setBaseUrl(cached.gatewayUrl);
 
     set({
+      ...cached,
+      activeTab: normalizeMainTab(cached.activeTab),
       theme,
-      gatewayUrl: settings.gatewayUrl,
-      mockMode: settings.mockMode,
       initialized: true,
       checkingGateway: true,
-      ...(cached
-        ? {
-            gatewayOnline: cached.gatewayOnline,
-            devices: cached.devices,
-            selectedDevice: cached.selectedDevice,
-            activeTab: migratedTab,
-          }
-        : {}),
     });
 
     await Promise.all([

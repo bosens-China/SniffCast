@@ -42,7 +42,6 @@ export function YouTubeCastCard({
   const selectedDevice = useAppStore((s) => s.selectedDevice);
   const tabSnapshot = useAppStore((s) => s.tabSnapshot);
   const gatewayOnline = useAppStore((s) => s.gatewayOnline);
-  const mockMode = useAppStore((s) => s.mockMode);
   const status = useAppStore((s) => s.status);
   const busyAction = useAppStore((s) => s.busyAction);
   const activeCastJob = useAppStore((s) => s.activeCastJob);
@@ -64,9 +63,7 @@ export function YouTubeCastCard({
     pageHeights.length > 0 ? pageHeights : normalizeHeights(cachedHeights);
 
   const needsBackendInspect =
-    pageHeights.length === 0 &&
-    cachedHeights === undefined &&
-    (gatewayOnline || mockMode);
+    pageHeights.length === 0 && cachedHeights === undefined && gatewayOnline;
 
   useEffect(() => {
     if (!needsBackendInspect) return;

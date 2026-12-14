@@ -17,9 +17,8 @@ import {
 
 export type CachedMainTab = "sniff" | "magnet" | "remote";
 
-export interface ExtensionSettings {
+interface ExtensionSettings {
   gatewayUrl: string;
-  mockMode: boolean;
 }
 
 export interface CachedGatewayState {
@@ -66,34 +65,44 @@ export async function saveTheme(mode: ThemeMode): Promise<void> {
   await safely(() => themeItem.setValue(mode), undefined);
 }
 
-export async function loadExtensionSettings(): Promise<ExtensionSettings> {
-  const raw = await safely(() => settingsItem.getValue(), null);
-  const gatewayUrl =
-    typeof raw?.gatewayUrl === "string" ? normalizeGatewayUrl(raw.gatewayUrl) : "";
-  return {
-    gatewayUrl: gatewayUrl || DEFAULT_GATEWAY_URL,
-    mockMode: Boolean(raw?.mockMode),
-  };
+function readGatewayUrl(raw: Partial<ExtensionSettings> | null): string {
+  const url = typeof raw?.gatewayUrl === "string" ? raw.gatewayUrl : "";
+  return normalizeGatewayUrl(url) || DEFAULT_GATEWAY_URL;
 }
 
-export async function saveExtensionSettings(settings: ExtensionSettings): Promise<void> {
-  await safely(() => settingsItem.setValue(settings), undefined);
+export async function saveGatewayUrl(gatewayUrl: string): Promise<void> {
+  await safely(() => settingsItem.setValue({ gatewayUrl }), undefined);
 }
 
 export async function getConfiguredGatewayUrl(): Promise<string> {
-  return (await loadExtensionSettings()).gatewayUrl;
+  return readGatewayUrl(await safely(() => settingsItem.getValue(), null));
 }
 
-export async function loadCachedGatewayState(): Promise<CachedGatewayState | null> {
-  const raw = await safely(() => gatewayCacheItem.getValue(), null);
-  if (!raw || typeof raw !== "object") return null;
-  const tab = raw.activeTab;
+export async function loadPopupState() {
+  const [settings, cache] = await Promise.all([
+    safely(() => settingsItem.getValue(), null),
+    safely(() => gatewayCacheItem.getValue(), null),
+  ]);
+  const gatewayUrl = readGatewayUrl(settings);
+  const activeTab = cache?.activeTab;
+  // Only discard unverified snapshots from older installations. Keep unrelated preferences.
+  const obsoleteKey = "mockMode";
+  if (settings && typeof settings === "object" && obsoleteKey in settings) {
+    const { [obsoleteKey]: wasEnabled, ...current } = settings;
+    await safely(async () => {
+      if (wasEnabled) await gatewayCacheItem.setValue({ activeTab });
+      await settingsItem.setValue({ ...current, gatewayUrl });
+    }, undefined);
+    if (wasEnabled) {
+      return { gatewayUrl, activeTab, devices: [], selectedDevice: null, gatewayOnline: false };
+    }
+  }
   return {
-    selectedDevice: raw.selectedDevice ?? null,
-    devices: Array.isArray(raw.devices) ? raw.devices : [],
-    gatewayOnline: Boolean(raw.gatewayOnline),
-    status: raw.status ?? null,
-    activeTab: tab === "sniff" || tab === "magnet" || tab === "remote" ? tab : undefined,
+    gatewayUrl,
+    activeTab,
+    devices: Array.isArray(cache?.devices) ? cache.devices : [],
+    selectedDevice: cache?.selectedDevice ?? null,
+    gatewayOnline: Boolean(cache?.gatewayOnline),
   };
 }
 

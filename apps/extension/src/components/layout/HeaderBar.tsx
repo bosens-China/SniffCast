@@ -11,7 +11,6 @@ import {
 } from "lucide-react";
 import { THEME_MODE_LABELS } from "@sniffcast/shared";
 import { Button } from "@sniffcast/ui/button";
-import { Badge } from "@sniffcast/ui/badge";
 import { ACTIVE_TRANSPORT_STATES } from "@/lib/remoteSessions";
 import { openSidePanelFromPopup } from "@/lib/runtime/bridge";
 import { cn } from "@sniffcast/ui/utils";
@@ -36,7 +35,6 @@ export function HeaderBar({
   const status = useAppStore((s) => s.status);
   const tabSnapshot = useAppStore((s) => s.tabSnapshot);
   const tabCastSessions = useAppStore((s) => s.tabCastSessions);
-  const mockMode = useAppStore((s) => s.mockMode);
   const theme = useAppStore((s) => s.theme);
   const cycleTheme = useAppStore((s) => s.cycleTheme);
   const setSettingsOpen = useAppStore((s) => s.setSettingsOpen);
@@ -77,15 +75,8 @@ export function HeaderBar({
           <Cast className="size-4" />
         </div>
         <div className="min-w-0">
-          <div className="flex items-center gap-1.5">
-            <span className="truncate text-sm font-semibold tracking-tight leading-none">
-              SniffCast
-            </span>
-            {mockMode && (
-              <Badge variant="secondary" className="px-1.5 py-0 text-[9px] shrink-0">
-                预览
-              </Badge>
-            )}
+          <div className="truncate text-sm font-semibold tracking-tight leading-none">
+            SniffCast
           </div>
           <p className="mt-0.5 text-[10px] text-muted-foreground leading-none truncate">
             嗅探 · 磁力 · 4K 投屏
@@ -100,11 +91,7 @@ export function HeaderBar({
           title={tvPillTitle}
           className={cn(
             "inline-flex h-7 items-center gap-1 rounded-full border px-2 text-[11px] font-medium transition-colors cursor-pointer",
-            hasActivePlayback
-              ? mockMode
-                ? "max-w-[112px]"
-                : "max-w-[128px]"
-              : "max-w-[152px]",
+            hasActivePlayback ? "max-w-[128px]" : "max-w-[152px]",
             isConnected
               ? "border-border bg-secondary/75 text-foreground hover:bg-accent"
               : "border-border bg-muted/60 text-muted-foreground hover:bg-accent hover:text-foreground",

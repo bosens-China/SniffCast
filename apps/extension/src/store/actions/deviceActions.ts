@@ -1,5 +1,3 @@
-import type { DlnaDevice } from "@sniffcast/shared";
-import { MOCK_CAPABILITIES, MOCK_DEVICES } from "../mocks";
 import {
   gatewayClient,
   persistGatewayCacheFromState,
@@ -22,25 +20,6 @@ export function createDeviceActions(
 ): Pick<AppState, DeviceActionKeys> {
   return {
     async scanDevices() {
-      if (get().mockMode) {
-        set({ scanning: true });
-        await new Promise((r) => setTimeout(r, 450));
-        const selectedDevice = resolveTargetDeviceForTab({
-          tabId: get().tabSnapshot?.tabId,
-          devices: MOCK_DEVICES,
-          fallbackSelected: MOCK_DEVICES[0],
-          tabDeviceSelections: get().tabDeviceSelections,
-          tabCastSessions: get().tabCastSessions,
-        });
-        set({
-          scanning: false,
-          devices: MOCK_DEVICES,
-          selectedDevice,
-        });
-        get().showToast("模拟扫描完成：已发现 2 台 DLNA 设备", "success");
-        return;
-      }
-
       set({ scanning: true });
       try {
         const res = await gatewayClient.scanDevices();
@@ -82,24 +61,6 @@ export function createDeviceActions(
 
     async selectDevice(target) {
       const currentTabId = get().tabSnapshot?.tabId;
-      if (get().mockMode) {
-        const currentDevices =
-          get().devices.length > 0 ? get().devices : MOCK_DEVICES;
-        const found =
-          currentDevices.find(
-            (d) => d.location === target || d.udn === target
-          ) || currentDevices[0];
-        set((s) => ({
-          selectedDevice: found,
-          tabDeviceSelections:
-            typeof currentTabId === "number"
-              ? { ...s.tabDeviceSelections, [currentTabId]: found.location }
-              : s.tabDeviceSelections,
-        }));
-        get().showToast(`已切换至 ${found.name}`, "success");
-        return;
-      }
-
       set({ busyAction: "select_device" });
       try {
         const res = await gatewayClient.selectDevice(target);
@@ -136,37 +97,6 @@ export function createDeviceActions(
       }
       const currentTabId = get().tabSnapshot?.tabId;
 
-      if (get().mockMode) {
-        const isUrl = /^https?:\/\//i.test(clean);
-        const ipMatch = clean.match(/\b(\d{1,3}(?:\.\d{1,3}){3})\b/);
-        const ip = ipMatch?.[1] || clean;
-        const location = isUrl ? clean : `http://${ip}:49152/description.xml`;
-        const added: DlnaDevice = {
-          udn: `uuid:manual-${ip.replace(/\./g, "-")}`,
-          name: `手动电视 (${ip})`,
-          model_name: "DLNA Renderer",
-          manufacturer: "Manual",
-          location,
-          ip,
-          has_av_transport: true,
-          has_rendering_control: true,
-          preferred: false,
-          manual: true,
-        };
-        const existing = get().devices.filter((d) => d.location !== location);
-        const nextDevices = [...existing, added];
-        set((s) => ({
-          devices: nextDevices,
-          selectedDevice: added,
-          tabDeviceSelections:
-            typeof currentTabId === "number"
-              ? { ...s.tabDeviceSelections, [currentTabId]: added.location }
-              : s.tabDeviceSelections,
-        }));
-        get().showToast(`已添加并连接 ${added.name}`, "success");
-        return true;
-      }
-
       set({ busyAction: "add_device" });
       get().showToast("正在探测并添加设备...", "loading");
       try {
@@ -202,25 +132,6 @@ export function createDeviceActions(
     },
 
     async removeDevice(target) {
-      if (get().mockMode) {
-        const nextDevices = get().devices.filter(
-          (d) => d.location !== target && d.udn !== target
-        );
-        const currentSelected = get().selectedDevice;
-        const nextSelected =
-          currentSelected &&
-          currentSelected.location !== target &&
-          currentSelected.udn !== target
-            ? currentSelected
-            : (nextDevices[0] ?? null);
-        set({
-          devices: nextDevices,
-          selectedDevice: nextSelected,
-        });
-        get().showToast("已移除手动设备");
-        return;
-      }
-
       set({ busyAction: "remove_device" });
       try {
         const res = await gatewayClient.removeDevice(target);
@@ -245,10 +156,6 @@ export function createDeviceActions(
     },
 
     async loadCapabilities(refresh = true) {
-      if (get().mockMode) {
-        set({ capabilities: MOCK_CAPABILITIES });
-        return;
-      }
       set({ loadingCaps: true });
       try {
         const caps = await gatewayClient.getCapabilities(refresh);
@@ -264,7 +171,6 @@ export function createDeviceActions(
     },
 
     async loadGatewayConfig() {
-      if (get().mockMode) return;
       try {
         const cfg = await gatewayClient.getConfig();
         set({ gatewayConfig: cfg });
@@ -274,10 +180,6 @@ export function createDeviceActions(
     },
 
     async saveGatewayConfig(patch) {
-      if (get().mockMode) {
-        get().showToast("预览模式下不修改后端配置");
-        return;
-      }
       try {
         const cfg = await gatewayClient.updateConfig(patch);
         set({ gatewayConfig: cfg });

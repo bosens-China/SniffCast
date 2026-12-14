@@ -1,7 +1,6 @@
 import { useState, type FormEvent } from "react";
 import {
   CheckCircle2,
-  FlaskConical,
   Loader2,
   Plus,
   Radar,
@@ -41,13 +40,11 @@ export function TvSetupGate({ expanded, onClose }: TvSetupGateProps) {
   const tabCastSessions = useAppStore((s) => s.tabCastSessions);
   const scanning = useAppStore((s) => s.scanning);
   const busyAction = useAppStore((s) => s.busyAction);
-  const mockMode = useAppStore((s) => s.mockMode);
   const scanDevices = useAppStore((s) => s.scanDevices);
   const selectDevice = useAppStore((s) => s.selectDevice);
   const addDevice = useAppStore((s) => s.addDevice);
   const removeDevice = useAppStore((s) => s.removeDevice);
   const refreshAll = useAppStore((s) => s.refreshAll);
-  const setMockMode = useAppStore((s) => s.setMockMode);
   const castTest = useAppStore((s) => s.castTest);
 
   const [manualTarget, setManualTarget] = useState("");
@@ -141,39 +138,24 @@ export function TvSetupGate({ expanded, onClose }: TvSetupGateProps) {
             <div className="flex items-start gap-2 text-xs">
               <ServerCrash className="mt-0.5 size-4 shrink-0 text-destructive" />
               <div className="space-y-0.5">
-                <p className="font-medium text-foreground">本地网关未启动</p>
+                <p className="font-medium text-foreground">无法连接网关</p>
                 <p className="text-[11px] text-muted-foreground leading-snug">
-                  请运行{" "}
+                  请检查网关地址。如果网关尚未启动，在项目根目录运行{" "}
                   <code className="rounded bg-muted px-1 py-0.5 text-[10px]">
-                    pnpm start:gateway
-                  </code>{" "}
-                  或{" "}
-                  <code className="rounded bg-muted px-1 py-0.5 text-[10px]">
-                    pnpm dev
-                  </code>{" "}
-                  启动局域网推流引擎。
+                    pnpm run start:gateway
+                  </code>
+                  。
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-2">
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-7 flex-1"
-                onClick={() => void refreshAll()}
-              >
-                <RefreshCw className="size-3" />
-                重新检测网关
-              </Button>
-              <Button
-                size="sm"
-                className="h-7 flex-1"
-                onClick={() => void setMockMode(true)}
-              >
-                <FlaskConical className="size-3" />
-                模拟数据预览
-              </Button>
-            </div>
+            <Button
+              size="sm"
+              className="h-7 w-full"
+              onClick={() => void refreshAll()}
+            >
+              <RefreshCw className="size-3" />
+              重新检测网关
+            </Button>
           </div>
         ) : (
           <>
@@ -316,25 +298,14 @@ export function TvSetupGate({ expanded, onClose }: TvSetupGateProps) {
               </div>
             )}
 
-            <div className="flex items-center justify-between text-[11px]">
-              <button
-                type="button"
-                onClick={() => setShowAddForm((v) => !v)}
-                className="inline-flex items-center gap-1 font-medium text-primary hover:underline underline-offset-2 cursor-pointer"
-              >
-                <Plus className="size-3" />
-                {showAddForm ? "收起添加设备" : "添加设备"}
-              </button>
-              {mockMode && (
-                <button
-                  type="button"
-                  onClick={() => void setMockMode(false)}
-                  className="text-muted-foreground hover:text-foreground hover:underline cursor-pointer"
-                >
-                  退出模拟预览
-                </button>
-              )}
-            </div>
+            <button
+              type="button"
+              onClick={() => setShowAddForm((v) => !v)}
+              className="flex items-center gap-1 text-[11px] font-medium text-primary hover:underline underline-offset-2 cursor-pointer"
+            >
+              <Plus className="size-3" />
+              {showAddForm ? "收起添加设备" : "添加设备"}
+            </button>
 
             {showAddForm && (
               <form onSubmit={(e) => void handleAddDevice(e)} className="space-y-1">

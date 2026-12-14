@@ -173,16 +173,6 @@ export default defineBackground(() => {
     listActiveSessionSummaries(await getRemoteSessions())
   );
 
-  onMessage("CAST_STARTED", async ({ data, sender }) => {
-    const originTabId = await resolveOriginTabId(data.tabId, sender);
-    return activateCastSession(
-      data.status,
-      originTabId,
-      data.expand !== false,
-      data.deviceTarget
-    );
-  });
-
   onMessage("SHOW_FLOATING_REMOTE", async ({ data, sender }) => {
     const targetTabId = await resolveOriginTabId(data.tabId, sender);
     return handleShowFloatingRemote(targetTabId, data.expand !== false);

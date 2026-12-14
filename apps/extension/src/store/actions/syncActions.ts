@@ -6,13 +6,6 @@ import {
   showFloatingRemote,
 } from "@/lib/runtime/bridge";
 import {
-  MOCK_CAPABILITIES,
-  MOCK_DEVICES,
-  MOCK_HISTORY,
-  MOCK_STATUS,
-  MOCK_TAB_SNAPSHOT,
-} from "../mocks";
-import {
   findCurrentTabSession,
   gatewayClient,
   persistGatewayCacheFromState,
@@ -33,10 +26,6 @@ export function createSyncActions(
 ): Pick<AppState, SyncActionKeys> {
   return {
     async refreshTabSnapshot() {
-      if (get().mockMode) {
-        set({ tabSnapshot: MOCK_TAB_SNAPSHOT });
-        return;
-      }
       const [snap, sessions] = await Promise.all([
         fetchActiveTabSnapshot(),
         fetchTabCastSessions(),
@@ -60,10 +49,6 @@ export function createSyncActions(
     async clearSniffed() {
       const snap = get().tabSnapshot;
       if (!snap) return;
-      if (get().mockMode) {
-        set({ tabSnapshot: { ...snap, media: [] } });
-        return;
-      }
       await clearTabSniffPool(snap.tabId);
       await get().refreshTabSnapshot();
       get().showToast("已清空当前页嗅探列表");
@@ -72,22 +57,6 @@ export function createSyncActions(
     async refreshAll() {
       set({ checkingGateway: true });
       await get().refreshTabSnapshot();
-
-      if (get().mockMode) {
-        set({
-          checkingGateway: false,
-          gatewayOnline: true,
-          gatewayError: null,
-          devices: MOCK_DEVICES,
-          selectedDevice: MOCK_DEVICES[0],
-          status:
-            findCurrentTabSession(get().tabCastSessions, get().tabSnapshot?.tabId)
-              ?.status ?? MOCK_STATUS,
-          history: MOCK_HISTORY,
-          capabilities: MOCK_CAPABILITIES,
-        });
-        return;
-      }
 
       try {
         await gatewayClient.health();
@@ -132,7 +101,7 @@ export function createSyncActions(
     },
 
     async pollStatus() {
-      if (get().mockMode || !get().gatewayOnline) return;
+      if (!get().gatewayOnline) return;
       try {
         const sessions = await fetchTabCastSessions();
         const currentTabId = get().tabSnapshot?.tabId;
@@ -154,7 +123,7 @@ export function createSyncActions(
     },
 
     async summonFloatingRemote() {
-      const tabId = get().mockMode ? undefined : get().tabSnapshot?.tabId;
+      const tabId = get().tabSnapshot?.tabId;
       await showFloatingRemote(tabId);
       if (get().surface === "popup" && typeof window !== "undefined") {
         window.close();

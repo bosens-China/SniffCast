@@ -7,10 +7,9 @@ import {
   type CastJobKind,
 } from "@sniffcast/shared";
 import { fetchYouTubeCookies } from "@/lib/runtime/bridge";
-import { MOCK_STATUS, MOCK_TAB_SNAPSHOT } from "../mocks";
 import { gatewayClient } from "../storeHelpers";
 import type { AppState, StoreGet, StoreSet } from "../storeTypes";
-import { applyMockCast, dispatchCast } from "./castDispatch";
+import { dispatchCast } from "./castDispatch";
 import { createMagnetHistoryActions } from "./magnetHistoryActions";
 
 type CastActionKeys =
@@ -37,29 +36,6 @@ export function createCastActions(
         get().showToast("请先在顶部扫描并连接电视", "error");
         return;
       }
-      if (get().mockMode) {
-        applyMockCast(
-          set,
-          get,
-          {
-            ...(get().status || MOCK_STATUS),
-            transport_state: "PLAYING",
-            position: 0,
-            duration: item.durationSec || 1800,
-            media: {
-              url: item.url,
-              upstream_url: item.url,
-              title: item.title,
-              source_type: item.hasAntiLeech ? "proxy" : "direct",
-              mime_type: item.mimeType,
-            },
-            magnet_stats: null,
-          },
-          `已投屏：${item.title}`
-        );
-        return;
-      }
-
       const useProxy =
         item.hasAntiLeech ||
         item.format === "hls" ||
@@ -97,14 +73,6 @@ export function createCastActions(
     async inspectYouTubeQualities(url, videoId) {
       if (!videoId || videoId in get().youtubeHeightsById) return;
       if (get().inspectingYouTubeId === videoId) return;
-      if (get().mockMode) {
-        const mockHeights =
-          MOCK_TAB_SNAPSHOT.youtube?.availableHeights ?? [2160, 1440, 1080, 720];
-        set((s) => ({
-          youtubeHeightsById: { ...s.youtubeHeightsById, [videoId]: mockHeights },
-        }));
-        return;
-      }
       if (!get().gatewayOnline) return;
 
       set({ inspectingYouTubeId: videoId });
@@ -138,28 +106,6 @@ export function createCastActions(
         get().showToast("请先在顶部扫描并连接电视", "error");
         return;
       }
-      if (get().mockMode) {
-        applyMockCast(
-          set,
-          get,
-          {
-            ...(get().status || MOCK_STATUS),
-            transport_state: "PLAYING",
-            position: 0,
-            duration: 314,
-            media: {
-              url,
-              upstream_url: url,
-              title: `[YouTube ${quality.toUpperCase()}] ${title}`,
-              source_type: "youtube",
-            },
-            magnet_stats: null,
-          },
-          `YouTube ${quality.toUpperCase()} 已开始投屏`
-        );
-        return;
-      }
-
       const parsedYt = parseYouTubeUrl(url, title);
       await dispatchCast(set, get, {
         kind: "youtube",
@@ -211,28 +157,6 @@ export function createCastActions(
       }
       const isHls = kind === "hls";
       const displayTitle = title || trimmed;
-
-      if (get().mockMode) {
-        applyMockCast(
-          set,
-          get,
-          {
-            ...(get().status || MOCK_STATUS),
-            transport_state: "PLAYING",
-            position: 0,
-            duration: 1200,
-            media: {
-              url: trimmed,
-              upstream_url: trimmed,
-              title: displayTitle,
-              source_type: isHls ? "proxy" : "direct",
-            },
-            magnet_stats: null,
-          },
-          isHls ? "HLS 流已推送到电视" : "直链已推送到电视"
-        );
-        return;
-      }
 
       await dispatchCast(set, get, {
         kind: isHls ? "proxy" : "direct",
