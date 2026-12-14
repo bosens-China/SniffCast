@@ -16,16 +16,16 @@ import {
   type PlaybackStatus,
   type SniffedMedia,
 } from "@sniffcast/shared";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Badge } from "@sniffcast/ui/badge";
+import { Button } from "@sniffcast/ui/button";
+import { Card, CardContent } from "@sniffcast/ui/card";
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/ui/select";
+} from "@sniffcast/ui/select";
 
 export const MASTER_VARIANT_VALUE = "__master__";
 

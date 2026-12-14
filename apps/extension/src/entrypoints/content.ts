@@ -10,12 +10,12 @@ import {
   FloatingRemote,
   createFloatingRemoteStore,
 } from "@/components/floating/FloatingRemote";
-import "@/styles/globals.css";
+import "@sniffcast/ui/globals.css";
 import { injectMagnetButtons } from "@/lib/content/magnetDom";
 import { collectPageContext } from "@/lib/content/pageCollector";
 import { fireAndForget, onMessage, sendMessage } from "@/lib/runtime/messaging";
 import { themeItem } from "@/lib/runtime/storage";
-import { parseThemeMode, resolveIsDark } from "@/lib/theme";
+import { parseThemeMode, resolveIsDark } from "@sniffcast/ui/theme";
 
 function bindShadowRootTheme(
   uiContainer: HTMLElement,

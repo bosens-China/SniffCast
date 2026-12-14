@@ -5,9 +5,9 @@ import {
   type ActiveCastJob,
   type HistoryItem,
 } from "@sniffcast/shared";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { Badge } from "@sniffcast/ui/badge";
+import { Button } from "@sniffcast/ui/button";
+import { cn } from "@sniffcast/ui/utils";
 
 interface SettingsHistorySectionProps {
   history: HistoryItem[];

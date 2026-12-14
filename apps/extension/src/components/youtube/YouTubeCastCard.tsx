@@ -12,17 +12,17 @@ import {
   type YouTubePageContext,
   type YouTubeQuality,
 } from "@sniffcast/shared";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Badge } from "@sniffcast/ui/badge";
+import { Button } from "@sniffcast/ui/button";
+import { Card, CardContent } from "@sniffcast/ui/card";
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
+} from "@sniffcast/ui/select";
+import { Switch } from "@sniffcast/ui/switch";
 import { isCastJobBlockingTab } from "@/store/storeHelpers";
 import { useAppStore } from "@/store/useAppStore";
 import { YouTubeDedicatedView } from "./YouTubeDedicatedView";

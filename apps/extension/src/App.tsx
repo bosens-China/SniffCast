@@ -7,8 +7,8 @@ import {
   Loader2,
   Magnet,
 } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Badge } from "@sniffcast/ui/badge";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@sniffcast/ui/tabs";
 import { HeaderBar } from "@/components/layout/HeaderBar";
 import { TvSetupGate } from "@/components/layout/TvSetupGate";
 import { MagnetCastTab } from "@/components/magnet/MagnetCastTab";
@@ -17,8 +17,8 @@ import { SniffListTab } from "@/components/sniff/SniffListTab";
 import { YouTubeCastCard } from "@/components/youtube/YouTubeCastCard";
 import { hasExtensionRuntime, subscribeSniffUpdates } from "@/lib/runtime/bridge";
 import { onMessage } from "@/lib/runtime/messaging";
-import { subscribeSystemTheme } from "@/lib/theme";
-import { cn } from "@/lib/utils";
+import { subscribeSystemTheme } from "@sniffcast/ui/theme";
+import { cn } from "@sniffcast/ui/utils";
 import { useAppStore, type MainTab } from "@/store/useAppStore";
 
 interface AppProps {

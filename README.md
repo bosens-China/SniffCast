@@ -52,6 +52,14 @@ pnpm run start
 - **用手机或平板投屏**时，在浏览器打开 `http://<网关电脑的局域网 IP>:8000/`。例如，电脑的 IP 是 `192.168.1.10`，就打开 `http://192.168.1.10:8000/`。选择电视，粘贴视频页面链接，解析后选择视频投屏。
 - **用电脑投屏**时，在 Chrome 打开 `chrome://extensions/`，开启“开发者模式”，点击“加载已解压的扩展程序”，选择 `apps/extension/.output/chrome-mv3`。打开视频页面并开始播放，再从扩展中选择电视和视频投屏。
 
+## 本地开发
+
+安装依赖后，在仓库根目录运行 `pnpm run dev`，同时启动 Chrome 扩展、H5 网页遥控台和网关。在本机打开 `http://127.0.0.1:5173/static/` 即可预览 H5，修改代码后页面会自动更新。端口占用时以 Vite 输出的地址为准。
+
+也可以用 `pnpm run dev:ext`、`pnpm run dev:remote` 或 `pnpm run dev:gateway` 分别启动扩展、H5 或网关。H5 的接口请求和实时状态更新需要本机网关运行在 8000 端口。
+
+网页遥控台位于 [apps/remote](apps/remote)。单独运行 `pnpm run test:remote` 可检查 H5 逻辑，运行 `pnpm run build:remote` 可更新网关提供给手机的页面，无需重新构建扩展。
+
 ## 文档与许可
 
 [产品设计](docs/PRD.md) · [文档索引与开发进度](docs/index.md) · [开发规范](AGENTS.md)

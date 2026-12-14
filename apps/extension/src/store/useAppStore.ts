@@ -14,10 +14,12 @@ import {
 import {
   loadCachedGatewayState,
   loadExtensionSettings,
+  loadSavedTheme,
   saveCachedGatewayState,
   saveExtensionSettings,
+  saveTheme,
 } from "@/lib/runtime/storage";
-import { applyTheme, loadSavedTheme, saveTheme } from "@/lib/theme";
+import { applyTheme } from "@sniffcast/ui/theme";
 import { createCastActions } from "./actions/castActions";
 import { createDeviceActions } from "./actions/deviceActions";
 import { createSyncActions } from "./actions/syncActions";
@@ -186,6 +188,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   async setTheme(mode) {
     set({ theme: mode });
+    applyTheme(mode);
     await saveTheme(mode);
   },
 

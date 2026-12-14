@@ -7,8 +7,8 @@ import {
   Trash2,
 } from "lucide-react";
 import type { SniffedMedia } from "@sniffcast/shared";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@sniffcast/ui/button";
+import { Card, CardContent } from "@sniffcast/ui/card";
 import {
   MASTER_VARIANT_VALUE,
   SniffMediaCard,

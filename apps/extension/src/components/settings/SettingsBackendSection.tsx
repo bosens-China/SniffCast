@@ -4,17 +4,17 @@ import {
   DEFAULT_TORRSERVER_CACHE_MB,
   type GatewayConfigResponse,
 } from "@sniffcast/shared";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Badge } from "@sniffcast/ui/badge";
+import { Button } from "@sniffcast/ui/button";
+import { Input } from "@sniffcast/ui/input";
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/ui/select";
-import { cn } from "@/lib/utils";
+} from "@sniffcast/ui/select";
+import { cn } from "@sniffcast/ui/utils";
 
 interface SettingsBackendSectionProps {
   gatewayConfig: GatewayConfigResponse;

@@ -20,17 +20,13 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
-    files: ["apps/extension/src/**/*.{ts,tsx}", "packages/shared/src/**/*.ts"],
+    files: ["apps/{extension,remote}/src/**/*.{ts,tsx}", "packages/{shared,ui}/src/**/*.{ts,tsx}"],
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: "module",
       globals: {
         ...globals.browser,
         ...globals.es2022,
-        chrome: "readonly",
-        defineBackground: "readonly",
-        defineContentScript: "readonly",
-        createShadowRootUi: "readonly",
       },
     },
     plugins: {
@@ -48,7 +44,18 @@ export default tseslint.config(
     },
   },
   {
-    files: ["apps/extension/tests/**/*.mjs"],
+    files: ["apps/extension/src/**/*.{ts,tsx}"],
+    languageOptions: {
+      globals: {
+        chrome: "readonly",
+        defineBackground: "readonly",
+        defineContentScript: "readonly",
+        createShadowRootUi: "readonly",
+      },
+    },
+  },
+  {
+    files: ["apps/{extension,remote}/tests/**/*.mjs"],
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: "module",

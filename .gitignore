@@ -10,7 +10,7 @@ data/
 apps/gateway/data/
 apps/gateway/bin/
 apps/gateway/backend/bin/
-# Build artifact: apps/extension/vite.remote.config.ts -> pnpm run build
+# Build artifact: apps/remote/vite.config.ts -> pnpm run build:remote
 apps/gateway/backend/static/
 .env
 *.log

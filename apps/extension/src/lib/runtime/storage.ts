@@ -1,6 +1,8 @@
 import { storage } from "wxt/utils/storage";
+import { THEME_STORAGE_KEY, loadLocalTheme, saveLocalTheme } from "@sniffcast/ui/theme";
 import {
   DEFAULT_GATEWAY_URL,
+  isThemeMode,
   normalizeGatewayUrl,
   type ActiveCastJob,
   type DlnaDevice,
@@ -12,12 +14,6 @@ import {
   normalizeRemoteSessionsState,
   type RemoteSessionsState,
 } from "@/lib/remoteSessions";
-
-/**
- * Typed `wxt/utils/storage` items for every extension-only storage key.
- * Keys and raw value shapes are unchanged, so previously persisted data stays readable.
- * NOTE: `lib/theme.ts` intentionally stays WXT-free because the LAN web remote reuses it.
- */
 
 export type CachedMainTab = "sniff" | "magnet" | "remote";
 
@@ -40,7 +36,7 @@ const settingsItem = storage.defineItem<Partial<ExtensionSettings>>("local:sniff
 const gatewayCacheItem = storage.defineItem<Partial<CachedGatewayState>>(
   "local:sniffcast_cached_state"
 );
-export const themeItem = storage.defineItem<ThemeMode>("local:sniffcast_theme");
+export const themeItem = storage.defineItem<ThemeMode>(`local:${THEME_STORAGE_KEY}`);
 const activeCastJobItem = storage.defineItem<ActiveCastJob>(
   "session:sniffcast_active_cast_job"
 );
@@ -58,6 +54,16 @@ async function safely<T>(task: () => Promise<T>, fallback: T): Promise<T> {
   } catch {
     return fallback;
   }
+}
+
+export async function loadSavedTheme(): Promise<ThemeMode> {
+  const saved = await safely(() => themeItem.getValue(), null);
+  return isThemeMode(saved) ? saved : loadLocalTheme();
+}
+
+export async function saveTheme(mode: ThemeMode): Promise<void> {
+  saveLocalTheme(mode);
+  await safely(() => themeItem.setValue(mode), undefined);
 }
 
 export async function loadExtensionSettings(): Promise<ExtensionSettings> {

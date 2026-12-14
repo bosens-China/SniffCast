@@ -7,10 +7,10 @@ import {
   Youtube,
 } from "lucide-react";
 import { formatDuration, type YouTubePageContext } from "@sniffcast/shared";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { Switch } from "@/components/ui/switch";
+import { Badge } from "@sniffcast/ui/badge";
+import { Button } from "@sniffcast/ui/button";
+import { Card, CardContent } from "@sniffcast/ui/card";
+import { Switch } from "@sniffcast/ui/switch";
 
 interface YouTubeDedicatedViewProps {
   youtube: YouTubePageContext;

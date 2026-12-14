@@ -8,7 +8,7 @@ import {
   type StreamHealth,
 } from "@sniffcast/shared";
 import { sendMessage } from "@/lib/runtime/messaging";
-import { cn } from "@/lib/utils";
+import { cn } from "@sniffcast/ui/utils";
 
 interface Props {
   health: StreamHealth;

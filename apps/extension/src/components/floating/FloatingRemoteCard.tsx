@@ -18,11 +18,11 @@ import {
   type PlaybackStatus,
   type RemoteCommandType,
 } from "@sniffcast/shared";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { Slider } from "@/components/ui/slider";
-import { cn } from "@/lib/utils";
+import { Badge } from "@sniffcast/ui/badge";
+import { Button } from "@sniffcast/ui/button";
+import { Card, CardContent, CardHeader } from "@sniffcast/ui/card";
+import { Slider } from "@sniffcast/ui/slider";
+import { cn } from "@sniffcast/ui/utils";
 import { YouTubeStreamStatus } from "./YouTubeStreamStatus";
 import type { PlaybackBadgeInfo } from "./floatingStore";
 

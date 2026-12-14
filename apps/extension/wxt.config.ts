@@ -1,4 +1,5 @@
 import babel from "@rolldown/plugin-babel";
+import { tailwindSources } from "@sniffcast/ui/tailwindSources";
 import tailwindcss from "@tailwindcss/vite";
 import { reactCompilerPreset } from "@vitejs/plugin-react";
 import { defineConfig } from "wxt";
@@ -15,6 +16,7 @@ export default defineConfig({
   },
   vite: () => ({
     plugins: [
+      tailwindSources("extension"),
       tailwindcss(),
       babel({
         presets: [reactCompilerPreset()],

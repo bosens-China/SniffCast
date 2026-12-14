@@ -16,18 +16,18 @@ import {
   THEME_MODE_LABELS,
   type ThemeMode,
 } from "@sniffcast/shared";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Badge } from "@sniffcast/ui/badge";
+import { Button } from "@sniffcast/ui/button";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Switch } from "@/components/ui/switch";
-import { cn } from "@/lib/utils";
+} from "@sniffcast/ui/dialog";
+import { Input } from "@sniffcast/ui/input";
+import { Switch } from "@sniffcast/ui/switch";
+import { cn } from "@sniffcast/ui/utils";
 import { useAppStore } from "@/store/useAppStore";
 import { SettingsBackendSection } from "./SettingsBackendSection";
 import { SettingsHistorySection } from "./SettingsHistorySection";

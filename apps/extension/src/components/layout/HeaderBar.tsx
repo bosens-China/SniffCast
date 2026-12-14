@@ -10,11 +10,11 @@ import {
   Tv,
 } from "lucide-react";
 import { THEME_MODE_LABELS } from "@sniffcast/shared";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { Button } from "@sniffcast/ui/button";
+import { Badge } from "@sniffcast/ui/badge";
 import { ACTIVE_TRANSPORT_STATES } from "@/lib/remoteSessions";
 import { openSidePanelFromPopup } from "@/lib/runtime/bridge";
-import { cn } from "@/lib/utils";
+import { cn } from "@sniffcast/ui/utils";
 import { findCurrentTabSession } from "@/store/storeHelpers";
 import { useAppStore } from "@/store/useAppStore";
 

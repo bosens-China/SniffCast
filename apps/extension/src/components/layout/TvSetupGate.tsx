@@ -11,19 +11,19 @@ import {
   Tv,
   Wifi,
 } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+import { Badge } from "@sniffcast/ui/badge";
+import { Button } from "@sniffcast/ui/button";
+import { Card, CardContent, CardHeader } from "@sniffcast/ui/card";
+import { Input } from "@sniffcast/ui/input";
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/ui/select";
+} from "@sniffcast/ui/select";
 import { resolveDeviceKey } from "@/lib/remoteSessions";
-import { cn } from "@/lib/utils";
+import { cn } from "@sniffcast/ui/utils";
 import { useAppStore } from "@/store/useAppStore";
 
 interface TvSetupGateProps {
