@@ -10,6 +10,7 @@ from typing import Any, Literal
 
 from backend.core.http import HLS_MIME_TYPE
 from backend.dlna.controller import dlna_controller
+from backend.sniff.providers.auth import load_saved_cookies_txt
 from backend.youtube.control import YouTubeControlMixin
 from backend.youtube.extract import extractor as yt_extractor
 from backend.youtube.extract.formats import (
@@ -115,10 +116,11 @@ class YouTubeEngine(YouTubeControlMixin, YouTubeHlsMixin, YouTubeMuxMixin):
         explicit_route_proxy = resolved_proxy or ""
 
         pre_vid = extract_youtube_video_id(url)
+        effective_cookies = cookies_txt if (cookies_txt and cookies_txt.strip()) else load_saved_cookies_txt()
 
         async def resolve_streams() -> YouTubeVideoInfo:
             info = await yt_extractor.extract_video_info(
-                url, quality=quality, proxy_url=explicit_route_proxy, cookies_txt=cookies_txt
+                url, quality=quality, proxy_url=explicit_route_proxy, cookies_txt=effective_cookies
             )
             startup.mark(session_id, "streams_ready")
             return info

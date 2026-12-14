@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -20,6 +21,8 @@ from backend.magnet.engine import magnet_engine
 from backend.magnet.routes import router as magnet_router
 from backend.proxy.manager import proxy_manager
 from backend.proxy.routes import router as proxy_router
+from backend.sniff.manager import sniff_manager
+from backend.sniff.routes import router as sniff_router
 from backend.youtube.engine import youtube_engine
 from backend.youtube.routes import router as youtube_router
 
@@ -37,29 +40,54 @@ class ConnectionManager:
         enrich_fn: Callable[[dict[str, Any]], dict[str, Any]],
     ) -> None:
         self._clients: set[WebSocket] = set()
+        self._job_subscriptions: dict[WebSocket, set[str]] = {}
         self._get_initial_status = get_initial_status
         self._enrich_status = enrich_fn
 
     async def connect(self, ws: WebSocket) -> None:
         await ws.accept()
         self._clients.add(ws)
+        self._job_subscriptions[ws] = set()
         await ws.send_json({"type": "status", "data": self._enrich_status(self._get_initial_status())})
 
     def disconnect(self, ws: WebSocket) -> None:
         self._clients.discard(ws)
+        self._job_subscriptions.pop(ws, None)
 
-    async def broadcast_status(self, status: dict[str, Any]) -> None:
+    def subscribe_sniff(self, ws: WebSocket, job_id: str) -> None:
+        clean_id = job_id.strip()
+        if clean_id and ws in self._clients:
+            self._job_subscriptions.setdefault(ws, set()).add(clean_id)
+
+    def unsubscribe_sniff(self, ws: WebSocket, job_id: str) -> None:
+        clean_id = job_id.strip()
+        if clean_id and ws in self._job_subscriptions:
+            self._job_subscriptions[ws].discard(clean_id)
+
+    async def broadcast_event(self, event_type: str, data: dict[str, Any]) -> None:
         if not self._clients:
             return
-        payload = {"type": "status", "data": self._enrich_status(status)}
+        if event_type == "sniff_job":
+            job_id = str(data.get("job_id") or "")
+            if not job_id:
+                return
+            targets = [ws for ws in list(self._clients) if job_id in self._job_subscriptions.get(ws, ())]
+        else:
+            targets = list(self._clients)
+        if not targets:
+            return
+        payload = {"type": event_type, "data": data}
         dead: list[WebSocket] = []
-        for ws in list(self._clients):
+        for ws in targets:
             try:
                 await ws.send_json(payload)
             except Exception:
                 dead.append(ws)
         for ws in dead:
-            self._clients.discard(ws)
+            self.disconnect(ws)
+
+    async def broadcast_status(self, status: dict[str, Any]) -> None:
+        await self.broadcast_event("status", self._enrich_status(status))
 
 
 def _enrich_status(status: dict[str, Any]) -> dict[str, Any]:
@@ -84,6 +112,7 @@ async def lifespan(_app: FastAPI):
     dlna_controller.add_listener(ws_manager.broadcast_status)
     dlna_controller.set_status_enricher(_enrich_status)
     dlna_controller.set_before_cast_hook(_cleanup_other_engines)
+    sniff_manager.set_event_broadcaster(ws_manager.broadcast_event)
     await dlna_controller.start()
     try:
         await magnet_engine.start()
@@ -94,10 +123,12 @@ async def lifespan(_app: FastAPI):
     try:
         yield
     finally:
+        sniff_manager.set_event_broadcaster(None)
         dlna_controller.set_before_cast_hook(None)
         dlna_controller.set_status_enricher(None)
         dlna_controller.remove_listener(ws_manager.broadcast_status)
         for name, stopper in (
+            ("sniff_manager", sniff_manager.aclose),
             ("youtube_engine", youtube_engine.stop),
             ("magnet_engine", magnet_engine.stop),
             ("proxy_manager", proxy_manager.aclose),
@@ -137,6 +168,7 @@ app.include_router(
 app.include_router(proxy_router)
 app.include_router(magnet_router)
 app.include_router(youtube_router)
+app.include_router(sniff_router)
 
 
 @app.websocket("/ws")
@@ -144,8 +176,21 @@ async def websocket_endpoint(ws: WebSocket) -> None:
     await ws_manager.connect(ws)
     try:
         while True:
-            if await ws.receive_text() == "ping":
+            raw = await ws.receive_text()
+            if raw == "ping":
                 await ws.send_json({"type": "pong"})
+                continue
+            try:
+                msg = json.loads(raw)
+            except Exception:
+                continue
+            if isinstance(msg, dict):
+                msg_type = msg.get("type")
+                job_id = msg.get("job_id")
+                if msg_type == "subscribe_sniff" and isinstance(job_id, str):
+                    ws_manager.subscribe_sniff(ws, job_id)
+                elif msg_type == "unsubscribe_sniff" and isinstance(job_id, str):
+                    ws_manager.unsubscribe_sniff(ws, job_id)
     except (WebSocketDisconnect, Exception):
         ws_manager.disconnect(ws)
 

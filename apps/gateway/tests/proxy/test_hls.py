@@ -816,6 +816,55 @@ class TestProxyManagerRouting(unittest.TestCase):
 
         asyncio.run(_run())
 
+    def test_inspect_hls_route_failover_and_manifest_text(self) -> None:
+        async def _run() -> None:
+            import httpx
+
+            mgr = ProxyManager()
+            routes = iter(
+                [
+                    RouteDecision(use_proxy=False, proxy_url=None, route="direct", reason="direct_cached"),
+                    RouteDecision(
+                        use_proxy=True,
+                        proxy_url="http://127.0.0.1:7890",
+                        route="proxy",
+                        reason="proxy_fallback",
+                    ),
+                ]
+            )
+            calls: list[str | None] = []
+
+            async def fake_fetch_text(
+                url: str,
+                headers: dict[str, str],
+                *,
+                timeout: float | None = None,
+                proxy_url: str | None = None,
+            ) -> tuple[str, str, int]:
+                calls.append(proxy_url)
+                if proxy_url is None:
+                    req = httpx.Request("GET", url)
+                    resp = httpx.Response(403, request=req)
+                    raise httpx.HTTPStatusError("403 Forbidden", request=req, response=resp)
+                if url.endswith("master.m3u8"):
+                    return MASTER_M3U8, url, 200
+                return VARIANT_M3U8, url, 200
+
+            with (
+                patch("backend.proxy.handlers.m3u8.select_http_route", side_effect=lambda *a, **kw: next(routes)),
+                patch("backend.proxy.handlers.m3u8.invalidate_http_route", return_value=1) as m_inv,
+                patch.object(mgr, "fetch_text", side_effect=fake_fetch_text),
+            ):
+                info = await mgr.inspect_hls("https://cdn.example.com/hls/master.m3u8")
+
+            m_inv.assert_called_once()
+            self.assertEqual(calls[0], None)
+            self.assertEqual(calls[1], "http://127.0.0.1:7890")
+            self.assertTrue(info["is_master"])
+            self.assertTrue(info["has_separate_audio"])
+            self.assertIn("#EXT-X-MEDIA:TYPE=AUDIO", info["manifest_text"])
+
+        asyncio.run(_run())
 
 
 if __name__ == "__main__":

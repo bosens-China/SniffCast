@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response, StreamingResponse
 
 from backend.core.http import bytes_response, dlna_headers, playlist_response
+from backend.sniff.providers.auth import load_saved_cookies_txt
 from backend.youtube.engine import YouTubeEngine, get_youtube_engine
 from backend.youtube.extract import extractor as yt_extractor
 from backend.youtube.extract.formats import extract_youtube_video_id
@@ -63,14 +64,17 @@ async def inspect_youtube_endpoint(req: YouTubeInspectRequest) -> dict[str, Any]
     if not url.startswith(("http://", "https://")):
         raise HTTPException(status_code=400, detail="请提供有效的 YouTube 链接 (http:// 或 https://)")
     try:
+        effective_cookies = (
+            req.cookies_txt if (req.cookies_txt and req.cookies_txt.strip()) else load_saved_cookies_txt()
+        )
         pre_vid = extract_youtube_video_id(url)
         if req.sponsorblock and pre_vid:
             info, segments = await asyncio.gather(
-                yt_extractor.extract_video_info(url, quality=req.quality, cookies_txt=req.cookies_txt),
+                yt_extractor.extract_video_info(url, quality=req.quality, cookies_txt=effective_cookies),
                 yt_extractor.fetch_sponsorblock_segments(pre_vid),
             )
         else:
-            info = await yt_extractor.extract_video_info(url, quality=req.quality, cookies_txt=req.cookies_txt)
+            info = await yt_extractor.extract_video_info(url, quality=req.quality, cookies_txt=effective_cookies)
             segments = (
                 await yt_extractor.fetch_sponsorblock_segments(info.video_id)
                 if (req.sponsorblock and info.video_id)

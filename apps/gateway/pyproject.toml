@@ -10,6 +10,7 @@ dependencies = [
     "async-upnp-client>=0.42.0",
     "pydantic>=2.9.0",
     "yt-dlp[default]>=2025.1.0",
+    "playwright>=1.66.0",
 ]
 
 [tool.uv]

@@ -32,6 +32,9 @@ from backend.proxy.models import (
 
 logger = logging.getLogger("sniffcast.proxy")
 
+_MAX_INSPECT_MANIFEST_CHARS = 1_048_576
+_SEPARATE_AUDIO_RE = re.compile(r"#EXT-X-MEDIA:[^\r\n]*TYPE=AUDIO", re.IGNORECASE)
+
 
 def _hls_http_exception(exc: httpx.HTTPError) -> HTTPException:
     if isinstance(exc, httpx.TimeoutException):
@@ -183,6 +186,47 @@ class ProxyM3u8Mixin:
             or "#EXT-X-STREAM-INF:" in upper
         )
 
+    async def _fetch_text_with_route_failover(
+        self,
+        target_url: str,
+        headers: dict[str, str],
+        *,
+        timeout: float | None = None,
+        explicit_proxy: str | None = None,
+        session: StreamSession | None = None,
+    ) -> tuple[str, str, str | None]:
+        """Fetch playlist text with 2-attempt route failover on 403/5xx/transport errors."""
+        async def _pick_proxy() -> str | None:
+            if session is not None:
+                return await self._resolve_session_proxy(session, target_url)
+            if is_local_or_lan_url(target_url):
+                return None
+            if explicit_proxy is not None:
+                return explicit_proxy
+            decision = await select_http_route(target_url, headers=headers, prefer_direct=True)
+            return decision.proxy_url if decision.use_proxy else None
+
+        route_proxy = await _pick_proxy()
+        for attempt in range(2):
+            try:
+                text, final_url, _ = await self.fetch_text(target_url, headers, timeout=timeout, proxy_url=route_proxy)
+                return text, final_url, route_proxy
+            except httpx.HTTPError as exc:
+                status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
+                can_failover = (
+                    attempt == 0
+                    and explicit_proxy is None
+                    and not is_local_or_lan_url(target_url)
+                    and (status is None or status in ROUTE_FAILOVER_STATUSES)
+                )
+                if can_failover and invalidate_http_route(target_url, prefer_direct=True) > 0:
+                    new_proxy = await _pick_proxy()
+                    if new_proxy != route_proxy:
+                        route_proxy = new_proxy
+                        continue
+                raise
+        raise AssertionError("unreachable")  # pragma: no cover
+
     async def fetch_and_rewrite_m3u8(
         self,
         session: StreamSession,
@@ -190,72 +234,32 @@ class ProxyM3u8Mixin:
         *,
         proxy_base_url: str | None = None,
     ) -> tuple[str, str]:
-        """Fetch an upstream m3u8 playlist and recursively rewrite all URIs.
-
-        For VOD/Master playlists already captured by the browser or fetched within
-        the last few minutes, serves directly from the cached manifest in <1ms so
-        repeated TV HEAD/GET requests never incur multiple 5-10s upstream fetches.
-        """
+        """Fetch an upstream m3u8 playlist and rewrite all URIs (serving cached static VOD/Master in <1ms)."""
         if (
             target_url == session.upstream_url
             and session.cached_manifest
             and self._is_cacheable_static_playlist(session.cached_manifest)
         ):
-            rewritten = self.rewrite_m3u8(
-                session,
-                session.cached_manifest,
-                base_url=session.cached_manifest_url or target_url,
-                proxy_base_url=proxy_base_url,
-            )
-            return rewritten, session.cached_manifest_url or target_url
+            base = session.cached_manifest_url or target_url
+            return self.rewrite_m3u8(session, session.cached_manifest, base_url=base, proxy_base_url=proxy_base_url), base
 
         text: str | None = None
         final_url = target_url
-        route_proxy = await self._resolve_session_proxy(session, target_url)
-        for attempt in range(2):
-            try:
-                text, final_url, _ = await self.fetch_text(
-                    target_url,
-                    session.headers,
-                    proxy_url=route_proxy,
-                )
-                if target_url == session.upstream_url and text.strip():
-                    session.cached_manifest = text
-                    session.cached_manifest_url = final_url
-                    session.cached_manifest_at = time.time()
-                break
-            except httpx.HTTPError as exc:
-                status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
-                if (
-                    attempt == 0
-                    and (status is None or status in ROUTE_FAILOVER_STATUSES)
-                    and invalidate_http_route(target_url, prefer_direct=True) > 0
-                ):
-                    new_proxy = await self._resolve_session_proxy(session, target_url)
-                    if new_proxy != route_proxy:
-                        route_proxy = new_proxy
-                        continue
-                logger.warning(
-                    "Upstream HLS error for stream=%s url=%s: %s", session.stream_id, target_url[:120], exc
-                )
-                if target_url == session.upstream_url and session.cached_manifest:
-                    logger.info(
-                        "Falling back to cached m3u8 manifest for stream=%s (len=%d)",
-                        session.stream_id,
-                        len(session.cached_manifest),
-                    )
-                    text = session.cached_manifest
-                    final_url = session.cached_manifest_url or target_url
-                    break
+        try:
+            text, final_url, _ = await self._fetch_text_with_route_failover(target_url, session.headers, session=session)
+            if target_url == session.upstream_url and text.strip():
+                session.cached_manifest = text
+                session.cached_manifest_url = final_url
+                session.cached_manifest_at = time.time()
+        except httpx.HTTPError as exc:
+            logger.warning("Upstream HLS error for stream=%s url=%s: %s", session.stream_id, target_url[:120], exc)
+            if target_url == session.upstream_url and session.cached_manifest:
+                logger.info("Falling back to cached m3u8 manifest for stream=%s (len=%d)", session.stream_id, len(session.cached_manifest))
+                text, final_url = session.cached_manifest, session.cached_manifest_url or target_url
+            else:
                 raise _hls_http_exception(exc) from exc
 
-        rewritten = self.rewrite_m3u8(
-            session,
-            text or "",
-            base_url=final_url,
-            proxy_base_url=proxy_base_url,
-        )
-        return rewritten, final_url
+        return self.rewrite_m3u8(session, text or "", base_url=final_url, proxy_base_url=proxy_base_url), final_url
 
     async def inspect_hls(
         self,
@@ -267,15 +271,8 @@ class ProxyM3u8Mixin:
     ) -> dict[str, Any]:
         """Fetch and inspect an HLS playlist (resolving first variant if Master Playlist)."""
         norm_headers = normalize_upstream_headers(headers)
-        effective_proxy = proxy_url
-        if effective_proxy is None and not is_local_or_lan_url(url):
-            decision = await select_http_route(url, headers=norm_headers, prefer_direct=True)
-            effective_proxy = decision.proxy_url if decision.use_proxy else None
-        text, final_url, _ = await self.fetch_text(
-            url,
-            norm_headers,
-            timeout=timeout,
-            proxy_url=effective_proxy,
+        text, final_url, _ = await self._fetch_text_with_route_failover(
+            url, norm_headers, timeout=timeout, explicit_proxy=proxy_url
         )
         text = text.lstrip("\ufeff")
 
@@ -285,16 +282,14 @@ class ProxyM3u8Mixin:
         while i < len(lines):
             line = lines[i].strip()
             if line.upper().startswith("#EXT-X-STREAM-INF:"):
-                bw_match = _BANDWIDTH_RE.search(line)
-                res_match = _RESOLUTION_RE.search(line)
+                bw_match, res_match = _BANDWIDTH_RE.search(line), _RESOLUTION_RE.search(line)
                 j = i + 1
                 while j < len(lines) and (not lines[j].strip() or lines[j].strip().startswith("#")):
                     j += 1
                 if j < len(lines):
-                    variant_uri = urljoin(final_url, lines[j].strip())
                     variants.append(
                         {
-                            "uri": variant_uri,
+                            "uri": urljoin(final_url, lines[j].strip()),
                             "bandwidth": int(bw_match.group(1)) if bw_match else None,
                             "resolution": res_match.group(1) if res_match else None,
                         }
@@ -303,35 +298,28 @@ class ProxyM3u8Mixin:
             i += 1
 
         is_master = len(variants) > 0
-        media_text = text
-        media_url = final_url
-
+        media_text, media_url = text, final_url
         if is_master:
             try:
-                media_text, media_url, _ = await self.fetch_text(
-                    variants[0]["uri"],
-                    norm_headers,
-                    timeout=timeout,
-                    proxy_url=effective_proxy,
+                media_text, media_url, _ = await self._fetch_text_with_route_failover(
+                    variants[0]["uri"], norm_headers, timeout=timeout, explicit_proxy=proxy_url
                 )
             except Exception as exc:
                 logger.debug("Could not inspect master variant %s: %s", variants[0]["uri"], exc)
                 media_text = ""
 
         duration = calculate_m3u8_duration(media_text) if media_text else 0.0
-        segment_count = sum(
-            1 for ln in media_text.splitlines() if ln.strip().upper().startswith("#EXTINF:")
-        )
+        media_lines = media_text.splitlines()
+        segment_count = sum(1 for ln in media_lines if ln.strip().upper().startswith("#EXTINF:"))
         target_duration: float | None = None
-        for ln in media_text.splitlines():
+        for ln in media_lines:
             m = _TARGET_DURATION_RE.match(ln.strip())
             if m:
                 target_duration = float(m.group(1))
                 break
 
         encrypted = any(
-            ln.strip().upper().startswith("#EXT-X-KEY:") and "METHOD=NONE" not in ln.upper()
-            for ln in media_text.splitlines()
+            ln.strip().upper().startswith("#EXT-X-KEY:") and "METHOD=NONE" not in ln.upper() for ln in media_lines
         )
         is_live = bool(media_text) and "#EXT-X-ENDLIST" not in media_text.upper()
 
@@ -345,14 +333,12 @@ class ProxyM3u8Mixin:
             "encrypted": encrypted,
             "is_live": is_live,
             "variants": variants,
+            "manifest_text": text if len(text) <= _MAX_INSPECT_MANIFEST_CHARS else None,
+            "has_separate_audio": bool(_SEPARATE_AUDIO_RE.search(text)),
         }
 
     async def probe_hls_duration(self, session: StreamSession, *, timeout: float = 2.5) -> float | None:
-        """Best-effort HLS duration probe for DLNA seek/progress metadata.
-
-        Uses the already-captured manifest locally (<1ms) whenever available so
-        casting never blocks on a redundant upstream round-trip.
-        """
+        """Best-effort HLS duration probe for DLNA seek/progress metadata (prefers cached manifest)."""
         if session.cached_manifest:
             dur = calculate_m3u8_duration(session.cached_manifest)
             if dur > 0:
@@ -361,12 +347,7 @@ class ProxyM3u8Mixin:
 
         try:
             route_proxy = await self._resolve_session_proxy(session)
-            info = await self.inspect_hls(
-                session.upstream_url,
-                session.headers,
-                timeout=timeout,
-                proxy_url=route_proxy,
-            )
+            info = await self.inspect_hls(session.upstream_url, session.headers, timeout=timeout, proxy_url=route_proxy)
             dur = float(info.get("duration") or 0.0)
             if dur > 0:
                 session.duration = dur
