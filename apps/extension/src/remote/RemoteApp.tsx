@@ -1,268 +1,213 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import type {
-  DlnaDevice,
-  HistoryItem,
-  PlaybackStatus,
-  ThemeMode,
-} from "@sniffcast/shared";
-import {
-  applyTheme,
-  loadSavedTheme,
-  saveTheme,
-  subscribeSystemTheme,
-} from "@/lib/theme";
+import { useCallback, useState } from "react";
+import type { PlaybackStatus } from "@sniffcast/shared";
+import { History, RefreshCw } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
-import { remoteApi } from "./client";
-import { HistoryCard } from "./components/HistoryCard";
-import { NowPlayingCard } from "./components/NowPlayingCard";
-import { QuickCastCard } from "./components/QuickCastCard";
-import { RemoteHeader } from "./components/RemoteHeader";
-import { TargetDeviceCard } from "./components/TargetDeviceCard";
-import { CapabilitiesDialog } from "./dialogs/CapabilitiesDialog";
-import { GatewaySettingsDialog } from "./dialogs/GatewaySettingsDialog";
-
-interface ToastState {
-  id: number;
-  message: string;
-  isError: boolean;
-}
+import { HistoryList } from "./modules/components/HistoryList";
+import { RemoteHeader } from "./modules/components/RemoteHeader";
+import { CapabilitiesDialog } from "./modules/dialogs/CapabilitiesDialog";
+import { DeviceAndTestDialog } from "./modules/dialogs/DeviceAndTestDialog";
+import { GatewaySettingsDialog } from "./modules/dialogs/GatewaySettingsDialog";
+import { HistoryDialog } from "./modules/dialogs/HistoryDialog";
+import { useRemoteGateway } from "./modules/hooks/useRemoteGateway";
+import { useRemoteTheme } from "./modules/hooks/useRemoteTheme";
+import { useRemoteToast } from "./modules/hooks/useRemoteToast";
+import { CompactRemoteCard } from "./modules/player/CompactRemoteCard";
+import { MobileRemoteDock } from "./modules/player/MobileRemoteDock";
+import { hasActivePlayback } from "./modules/sniff/helpers";
+import { SniffWorkspace } from "./modules/sniff/SniffWorkspace";
 
 export function RemoteApp() {
-  const [themeMode, setThemeMode] = useState<ThemeMode>("system");
-  const themeRef = useRef<ThemeMode>("system");
+  const { themeMode, setTheme } = useRemoteTheme();
+  const { toast, showToast } = useRemoteToast();
+  const gateway = useRemoteGateway(showToast);
 
-  const [status, setStatus] = useState<PlaybackStatus | null>(null);
-  const [devices, setDevices] = useState<DlnaDevice[]>([]);
-  const [selectedDevice, setSelectedDevice] = useState<DlnaDevice | null>(null);
-  const [devicesConnected, setDevicesConnected] = useState(false);
-  const [history, setHistory] = useState<HistoryItem[]>([]);
-  const [refreshingHistory, setRefreshingHistory] = useState(false);
-  const [wsConnected, setWsConnected] = useState(false);
-
+  const [devicesOpen, setDevicesOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [capsOpen, setCapsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [toast, setToast] = useState<ToastState | null>(null);
-  const toastTimerRef = useRef<number | null>(null);
+  const [remoteOverlayOpen, setRemoteOverlayOpen] = useState(false);
+  const [hasCastOnce, setHasCastOnce] = useState(false);
 
-  const showToast = useCallback((message: string, isError = false) => {
-    if (toastTimerRef.current !== null) {
-      window.clearTimeout(toastTimerRef.current);
-    }
-    setToast({ id: Date.now(), message, isError });
-    toastTimerRef.current = window.setTimeout(() => {
-      setToast(null);
-      toastTimerRef.current = null;
-    }, 2800);
-  }, []);
+  const handleCastSuccess = useCallback(
+    (nextStatus: PlaybackStatus) => {
+      gateway.applyPlaybackStatus(nextStatus);
+      setHasCastOnce(true);
+      setRemoteOverlayOpen(true);
+      void gateway.loadHistory();
+    },
+    [gateway]
+  );
 
-  const applyPlaybackStatus = useCallback((next: PlaybackStatus) => {
-    setStatus(next);
-    setSelectedDevice(next.device);
-    setDevicesConnected(next.connected);
-  }, []);
-
-  const refreshStatus = useCallback(async () => {
-    try {
-      const st = await remoteApi.getStatus();
-      applyPlaybackStatus(st);
-    } catch {
-      // Gateway may still be starting up
-    }
-  }, [applyPlaybackStatus]);
-
-  const loadDevices = useCallback(async () => {
-    try {
-      const data = await remoteApi.listDevices();
-      setDevices(data.devices ?? []);
-      setSelectedDevice(data.selected ?? null);
-      setDevicesConnected(Boolean(data.connected));
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : String(err), true);
-    }
+  const handleRequireDevice = useCallback(() => {
+    showToast("请先选择一台投屏设备", true);
+    setDevicesOpen(true);
   }, [showToast]);
 
-  const loadHistory = useCallback(async () => {
-    setRefreshingHistory(true);
-    try {
-      const data = await remoteApi.listHistory();
-      setHistory(data.items ?? []);
-    } catch {
-      // Non-fatal on initial load
-    } finally {
-      setRefreshingHistory(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    let mounted = true;
-    void loadSavedTheme().then((saved) => {
-      if (!mounted) return;
-      themeRef.current = saved;
-      setThemeMode(saved);
-      applyTheme(saved);
-    });
-    const unsub = subscribeSystemTheme(() => themeRef.current);
-    return () => {
-      mounted = false;
-      unsub();
-    };
-  }, []);
-
-  const handleChangeTheme = useCallback((mode: ThemeMode) => {
-    themeRef.current = mode;
-    setThemeMode(mode);
-    void saveTheme(mode);
-  }, []);
-
-  useEffect(() => {
-    void refreshStatus();
-    void loadDevices();
-    void loadHistory();
-  }, [refreshStatus, loadDevices, loadHistory]);
-
-  useEffect(() => {
-    let disposed = false;
-    let socket: WebSocket | null = null;
-    let reconnectTimer: number | null = null;
-
-    const connect = () => {
-      if (disposed) return;
-      const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-      const ws = new WebSocket(`${proto}//${window.location.host}/ws`);
-      socket = ws;
-
-      ws.onopen = () => {
-        if (!disposed) setWsConnected(true);
-      };
-
-      ws.onmessage = (event) => {
-        if (disposed) return;
-        try {
-          const msg = JSON.parse(String(event.data)) as {
-            type?: string;
-            data?: PlaybackStatus;
-          };
-          if (msg.type === "status" && msg.data) {
-            applyPlaybackStatus(msg.data);
-          }
-        } catch {
-          // Ignore malformed WS frames
-        }
-      };
-
-      ws.onclose = () => {
-        if (disposed) return;
-        setWsConnected(false);
-        reconnectTimer = window.setTimeout(connect, 2000);
-      };
-
-      ws.onerror = () => {
-        ws.close();
-      };
-    };
-
-    connect();
-
-    return () => {
-      disposed = true;
-      if (reconnectTimer !== null) {
-        window.clearTimeout(reconnectTimer);
-      }
-      if (socket) {
-        socket.onclose = null;
-        socket.close();
-      }
-      if (toastTimerRef.current !== null) {
-        window.clearTimeout(toastTimerRef.current);
-      }
-    };
-  }, [applyPlaybackStatus]);
-
-  const handleCastOrResume = useCallback(
-    (nextStatus: PlaybackStatus) => {
-      applyPlaybackStatus(nextStatus);
-      void loadHistory();
-    },
-    [applyPlaybackStatus, loadHistory]
-  );
-
-  const handleDevicesUpdated = useCallback(
-    (
-      nextDevices: DlnaDevice[],
-      nextSelected: DlnaDevice | null,
-      nextConnected: boolean
-    ) => {
-      setDevices(nextDevices);
-      setSelectedDevice(nextSelected);
-      setDevicesConnected(nextConnected);
-    },
-    []
-  );
-
-  const baseUrl = status?.base_url || window.location.origin;
+  const showMobileDock = hasActivePlayback(gateway.status) || hasCastOnce;
 
   return (
     <div className="min-h-dvh bg-background text-foreground">
-      <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 px-3.5 py-4 sm:px-6 sm:py-6">
+      <div
+        className={cn(
+          "mx-auto flex w-full max-w-5xl flex-col gap-3.5 px-3 py-3 sm:px-5 sm:py-5",
+          showMobileDock && !remoteOverlayOpen && "pb-20 lg:pb-5"
+        )}
+      >
         <RemoteHeader
-          baseUrl={baseUrl}
-          wsConnected={wsConnected}
+          selectedDevice={gateway.selectedDevice}
+          connected={gateway.devicesConnected}
+          wsConnected={gateway.wsConnected}
+          authStatus={gateway.authStatus}
           themeMode={themeMode}
-          onChangeTheme={handleChangeTheme}
-          onOpenCapabilities={() => setCapsOpen(true)}
+          onChangeTheme={setTheme}
+          onOpenDevices={() => setDevicesOpen(true)}
+          onOpenHistory={() => setHistoryOpen(true)}
           onOpenSettings={() => setSettingsOpen(true)}
         />
 
         <main className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
-          <div className="flex flex-col gap-4 lg:col-span-7">
-            <TargetDeviceCard
-              devices={devices}
-              selectedDevice={selectedDevice}
-              connected={devicesConnected}
-              onDevicesUpdated={handleDevicesUpdated}
-              onStatusUpdated={applyPlaybackStatus}
-              onToast={showToast}
-            />
-
-            <NowPlayingCard
-              status={status}
-              onStatusUpdated={applyPlaybackStatus}
-              onToast={showToast}
-            />
-          </div>
-
-          <div className="flex flex-col gap-4 lg:col-span-5">
-            <QuickCastCard
-              onCastSuccess={handleCastOrResume}
-              onToast={showToast}
-            />
-
-            <HistoryCard
-              items={history}
-              refreshing={refreshingHistory}
-              onRefresh={() => void loadHistory()}
-              onResumed={handleCastOrResume}
+          <div className="min-w-0 lg:col-span-7">
+            <SniffWorkspace
+              job={gateway.activeJob}
+              submitting={gateway.submittingJob}
+              authStatus={gateway.authStatus}
+              authBusy={gateway.authBusy}
+              status={gateway.status}
+              hasSelectedDevice={Boolean(gateway.selectedDevice)}
+              onStartSniff={gateway.startSniff}
+              onCancelSniff={gateway.cancelSniff}
+              onOpenAuth={gateway.openAuthWindow}
+              onCompleteAuth={gateway.completeAuth}
+              onRequireDevice={handleRequireDevice}
+              onCastSuccess={handleCastSuccess}
+              onOpenRemote={() => setRemoteOverlayOpen(true)}
               onToast={showToast}
             />
           </div>
+
+          <aside className="hidden min-w-0 lg:col-span-5 lg:flex lg:flex-col lg:gap-4">
+            <CompactRemoteCard
+              status={gateway.status}
+              selectedDevice={gateway.selectedDevice}
+              wsConnected={gateway.wsConnected}
+              onStatusUpdated={gateway.applyPlaybackStatus}
+              onToast={showToast}
+            />
+
+            <Card>
+              <CardHeader>
+                <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
+                  <History className="size-4 text-muted-foreground" />
+                  <span>最近播放</span>
+                </div>
+                <div className="flex items-center gap-1">
+                  {gateway.history.length > 5 ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 px-2 text-xs text-muted-foreground"
+                      onClick={() => setHistoryOpen(true)}
+                    >
+                      全部 ({gateway.history.length})
+                    </Button>
+                  ) : null}
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    className="size-7"
+                    onClick={() => void gateway.loadHistory()}
+                    disabled={gateway.refreshingHistory}
+                    aria-label="刷新播放历史"
+                    title="刷新播放历史"
+                  >
+                    <RefreshCw
+                      className={cn(
+                        "size-3.5",
+                        gateway.refreshingHistory && "animate-spin"
+                      )}
+                    />
+                  </Button>
+                </div>
+              </CardHeader>
+              <CardContent>
+                <HistoryList
+                  items={gateway.history}
+                  maxItems={5}
+                  onRefresh={() => void gateway.loadHistory()}
+                  onResumed={handleCastSuccess}
+                  onToast={showToast}
+                />
+              </CardContent>
+            </Card>
+          </aside>
         </main>
       </div>
+
+      <MobileRemoteDock
+        visible={showMobileDock}
+        expanded={remoteOverlayOpen}
+        status={gateway.status}
+        selectedDevice={gateway.selectedDevice}
+        wsConnected={gateway.wsConnected}
+        onExpand={() => setRemoteOverlayOpen(true)}
+        onCollapse={() => setRemoteOverlayOpen(false)}
+        onStatusUpdated={gateway.applyPlaybackStatus}
+        onToast={showToast}
+      />
+
+      <DeviceAndTestDialog
+        open={devicesOpen}
+        onOpenChange={setDevicesOpen}
+        devices={gateway.devices}
+        selectedDevice={gateway.selectedDevice}
+        connected={gateway.devicesConnected}
+        onDevicesUpdated={gateway.updateDevicesState}
+        onStatusUpdated={gateway.applyPlaybackStatus}
+        onCastSuccess={handleCastSuccess}
+        onOpenCapabilities={() => setCapsOpen(true)}
+        onToast={showToast}
+      />
+
+      <HistoryDialog
+        open={historyOpen}
+        onOpenChange={setHistoryOpen}
+        items={gateway.history}
+        refreshing={gateway.refreshingHistory}
+        onRefresh={() => void gateway.loadHistory()}
+        onResumed={handleCastSuccess}
+        onToast={showToast}
+      />
 
       <CapabilitiesDialog open={capsOpen} onOpenChange={setCapsOpen} />
 
       <GatewaySettingsDialog
         open={settingsOpen}
         onOpenChange={setSettingsOpen}
-        onSaved={() => void refreshStatus()}
+        authStatus={gateway.authStatus}
+        authBusy={gateway.authBusy}
+        onRefreshAuth={gateway.refreshAuthStatus}
+        onOpenAuthWindow={() => gateway.openAuthWindow()}
+        onCompleteAuth={() => gateway.completeAuth()}
+        onClearAuth={gateway.clearAuth}
+        onSaved={() => void gateway.refreshStatus()}
         onToast={showToast}
       />
 
-      {toast && (
+      {toast ? (
         <div
           key={toast.id}
           role="status"
           aria-live="polite"
-          className="pointer-events-none fixed inset-x-0 bottom-5 z-50 flex justify-center px-4"
+          className={cn(
+            "pointer-events-none fixed inset-x-0 z-50 flex justify-center px-4",
+            showMobileDock && !remoteOverlayOpen
+              ? "bottom-20 lg:bottom-5"
+              : "bottom-5"
+          )}
         >
           <div
             className={cn(
@@ -275,7 +220,7 @@ export function RemoteApp() {
             {toast.message}
           </div>
         </div>
-      )}
+      ) : null}
     </div>
   );
 }
