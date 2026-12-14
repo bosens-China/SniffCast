@@ -1,6 +1,6 @@
 # SniffCast 嗅投
 
-把网页里的视频投到局域网内的智能电视 / DLNA 设备上。浏览器扩展负责嗅探网页视频流（含 blob / HLS）、YouTube 页面和磁力链接；本地网关负责解析、反代加速，再通过 DLNA 推送给电视。网关同时提供一个局域网网页遥控台。
+把网页里的视频投到局域网内的智能电视 / DLNA 设备上。浏览器扩展与局域网网页遥控台均支持网页视频流（含 blob / HLS）、YouTube 页面和磁力链接解析投屏；本地网关负责无头 Chrome 嗅探、持久化登录态复用、解析与反代加速，再通过 DLNA 推送给智能电视。
 
 ## 技术栈
 
@@ -9,7 +9,7 @@
 | 浏览器扩展 `apps/extension` | WXT（Chrome MV3）、React 19 + React Compiler、shadcn/ui、Tailwind CSS v4、Zustand |
 | 网页遥控台 `apps/extension/src/remote` | Vite 单独构建，产物输出到 `apps/gateway/backend/static/` |
 | 共享包 `packages/shared` | TypeScript：网关 API 客户端、类型、解析器、常量 |
-| 本地网关 `apps/gateway` | Python 3.13、FastAPI + Uvicorn、httpx、async-upnp-client、yt-dlp、FFmpeg、TorrServer |
+| 本地网关 `apps/gateway` | Python 3.13、FastAPI + Uvicorn、httpx、Playwright、async-upnp-client、yt-dlp、FFmpeg、TorrServer |
 | 工具链 | pnpm workspace、ESLint、TypeScript、uv、Ruff、Mypy、`unittest`、`node --test` |
 
 ## 目录结构
@@ -62,7 +62,7 @@ pnpm run build            # 构建扩展 .output/chrome-mv3 与网页遥控台 b
 pnpm run zip:ext          # 打包扩展
 ```
 
-网关启动后，在同一局域网的手机或电脑上访问 `http://<网关局域网 IP>:8000/` 打开网页遥控台。全新检出后需要先运行 `pnpm run build`，生成遥控台页面。
+网关启动后，在同一局域网的手机、平板或电脑上访问 `http://<网关局域网 IP>:8000/` 打开网页遥控台，可直接粘贴网页、YouTube 或磁力链接进行解析、点选投屏与遥控，并可按需在网关电脑弹出独立 Chrome 窗口完成网站登录复用。全新检出后需要先运行 `pnpm run build`，生成遥控台页面。
 
 ## 开发约定
 
