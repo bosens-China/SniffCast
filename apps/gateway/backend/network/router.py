@@ -37,6 +37,7 @@ async def _probe_http_path(
     headers: dict[str, str] | None = None,
     proxy_url: str | None = None,
     timeout: float = DEFAULT_PROBE_TIMEOUT_SEC,
+    follow_redirects: bool = True,
 ) -> tuple[bool, float | None, int | None]:
     """Probe a single path (direct or proxy) measuring TTFB until headers arrive."""
     req_headers: dict[str, str] = {"Accept-Encoding": "identity"}
@@ -52,7 +53,7 @@ async def _probe_http_path(
     t0 = time.monotonic()
     try:
         async with httpx.AsyncClient(
-            follow_redirects=True,
+            follow_redirects=follow_redirects,
             trust_env=False,
             proxy=proxy_url,
             timeout=client_timeout,
@@ -61,7 +62,8 @@ async def _probe_http_path(
             resp = await client.send(req, stream=True)
             try:
                 elapsed_ms = round((time.monotonic() - t0) * 1000.0, 1)
-                ok = 200 <= resp.status_code < 300
+                upper = 300 if follow_redirects else 400
+                ok = 200 <= resp.status_code < upper
                 return ok, (elapsed_ms if ok else None), resp.status_code
             finally:
                 await resp.aclose()
@@ -87,6 +89,7 @@ async def _race_and_decide(
     cache_key: RouteCacheKey,
     cache_ttl: float,
     probe_timeout: float,
+    follow_redirects: bool = True,
 ) -> RouteDecision:
     if not await is_proxy_reachable(sys_proxy):
         logger.debug("System proxy %s is not reachable; using direct route for %s", sys_proxy, host)
@@ -103,11 +106,16 @@ async def _race_and_decide(
         )
         return decision
 
+    extra_kwargs: dict[str, Any] = {} if follow_redirects else {"follow_redirects": False}
     direct_task: asyncio.Task[tuple[bool, float | None, int | None]] = asyncio.create_task(
-        _probe_http_path(url, headers=headers, proxy_url=None, timeout=probe_timeout)
+        _probe_http_path(
+            url, headers=headers, proxy_url=None, timeout=probe_timeout, **extra_kwargs
+        )
     )
     proxy_task: asyncio.Task[tuple[bool, float | None, int | None]] = asyncio.create_task(
-        _probe_http_path(url, headers=headers, proxy_url=sys_proxy, timeout=probe_timeout)
+        _probe_http_path(
+            url, headers=headers, proxy_url=sys_proxy, timeout=probe_timeout, **extra_kwargs
+        )
     )
 
     direct_ok = False
@@ -264,6 +272,7 @@ async def select_http_route(
     prefer_direct: bool = True,
     cache_ttl: float = DEFAULT_CACHE_TTL_SEC,
     probe_timeout: float = DEFAULT_PROBE_TIMEOUT_SEC,
+    follow_redirects: bool = True,
 ) -> RouteDecision:
     """Choose between Direct and OS System Proxy for `url`, cached per (host, prefer_direct, sys_proxy)."""
     if is_local_or_lan_url(url):
@@ -314,6 +323,7 @@ async def select_http_route(
             cache_key=cache_key,
             cache_ttl=cache_ttl,
             probe_timeout=probe_timeout,
+            follow_redirects=follow_redirects,
         )
     )
     register_inflight_probe(cache_key, task)

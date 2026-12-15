@@ -9,9 +9,11 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 
 from backend.api.schemas import ConfigPatchRequest, DeviceSelectRequest
+from backend.catalog.models import DEFAULT_4KVM_URL, DEFAULT_CILIXIONG_URL, parse_site_origin
 from backend.core.config import config_manager, list_ipv4_candidates
 from backend.core.storage import state_store
 from backend.dlna.controller import DLNAController
+from backend.sniff.models import SsrfBlockedError, validate_public_http_url_async
 
 _LOCAL_HOSTS = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
 
@@ -79,7 +81,27 @@ def create_gateway_router(
 
     @router.post("/api/config")
     async def update_config(req: ConfigPatchRequest) -> dict[str, Any]:
-        updated = config_manager.update(req.model_dump(exclude_none=True))
+        patch = req.model_dump(exclude_none=True)
+        for field_name, default_url, label in (
+            ("catalog_4kvm_url", DEFAULT_4KVM_URL, "4k影视"),
+            ("catalog_cilixiong_url", DEFAULT_CILIXIONG_URL, "磁力熊"),
+        ):
+            if field_name not in patch:
+                continue
+            raw_val = str(patch[field_name]).strip()
+            if not raw_val:
+                patch[field_name] = default_url
+                continue
+            origin = parse_site_origin(raw_val)
+            if not origin:
+                raise HTTPException(status_code=400, detail=f"{label}站点地址无效，请输入合法的 http(s) 网址")
+            try:
+                await validate_public_http_url_async(origin)
+            except (SsrfBlockedError, ValueError) as exc:
+                raise HTTPException(status_code=400, detail=f"{label}站点地址不可用：{exc}") from exc
+            patch[field_name] = origin
+
+        updated = config_manager.update(patch)
         return {
             "config": updated.model_dump(),
             "resolved_lan_ip": updated.resolved_lan_ip(),

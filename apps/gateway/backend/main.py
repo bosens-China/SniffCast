@@ -15,9 +15,11 @@ from fastapi.staticfiles import StaticFiles
 
 from backend.api.control import cleanup_other_engines, create_control_router, enrich_status
 from backend.api.gateway import create_gateway_router
+from backend.catalog.routes import router as catalog_router
 from backend.core.config import config_manager, configure_gateway_logging
 from backend.dlna.controller import dlna_controller
 from backend.magnet.engine import magnet_engine
+from backend.magnet.installer import torrserver_installer
 from backend.magnet.routes import router as magnet_router
 from backend.proxy.manager import proxy_manager
 from backend.proxy.routes import router as proxy_router
@@ -113,6 +115,7 @@ async def lifespan(_app: FastAPI):
     dlna_controller.set_status_enricher(_enrich_status)
     dlna_controller.set_before_cast_hook(_cleanup_other_engines)
     sniff_manager.set_event_broadcaster(ws_manager.broadcast_event)
+    torrserver_installer.set_event_broadcaster(ws_manager.broadcast_event)
     await dlna_controller.start()
     try:
         await magnet_engine.start()
@@ -123,6 +126,7 @@ async def lifespan(_app: FastAPI):
     try:
         yield
     finally:
+        torrserver_installer.set_event_broadcaster(None)
         sniff_manager.set_event_broadcaster(None)
         dlna_controller.set_before_cast_hook(None)
         dlna_controller.set_status_enricher(None)
@@ -169,6 +173,7 @@ app.include_router(proxy_router)
 app.include_router(magnet_router)
 app.include_router(youtube_router)
 app.include_router(sniff_router)
+app.include_router(catalog_router)
 
 
 @app.websocket("/ws")

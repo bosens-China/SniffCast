@@ -267,6 +267,8 @@ class AppConfig(BaseModel):
     torrserver_cache_mb: int = Field(default=1024)
     ssdp_timeout: int = Field(default=4)
     poll_interval_sec: float = Field(default=1.0)
+    catalog_4kvm_url: str = Field(default="https://www.4kvm.net")
+    catalog_cilixiong_url: str = Field(default="https://www.cilixiong.org")
 
     def resolved_lan_ip(self) -> str:
         if self.lan_ip and re.match(r"^\d{1,3}(\.\d{1,3}){3}$", self.lan_ip.strip()):

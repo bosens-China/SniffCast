@@ -55,3 +55,5 @@ class ConfigPatchRequest(BaseModel):
     proxy_url: str | None = None
     torrserver_cache_mb: int | None = Field(default=None, ge=64, le=8192)
     ssdp_timeout: int | None = Field(default=None, ge=2, le=15)
+    catalog_4kvm_url: str | None = None
+    catalog_cilixiong_url: str | None = None
