@@ -12,6 +12,7 @@
 
 ## 核心功能
 
+- **网页遥控台与内置搜片**：手机打开网页遥控台默认展示“豆瓣高分”与“近期热播”海报墙，支持直接搜片名聚合检索在线流（4k影视优先）与高清磁力（磁力熊托底），也可在设置里随时更换资源站域名。
 - **网页视频**支持直链和 HLS（`.m3u8`）播放列表。扩展可识别当前页面的视频，网页遥控台则可解析你粘贴的链接。
 - **YouTube** 支持在播放时切换画质。可选清晰度取决于片源，支持 4K。嗅投还可以根据 SponsorBlock 标记跳过赞助片段和片头。
 - **磁力链接**可通过 TorrServer 边下边播。多集资源支持选集。你可以保留内嵌字幕、封装外挂字幕，或把字幕直接烧录到画面上。
@@ -45,7 +46,7 @@ pnpm run start
 
 网关用 Google Chrome 解析普通网页和处理登录，用 FFmpeg 合并 YouTube 音视频和处理字幕。请确保能在终端运行 `ffmpeg`。
 
-磁力播放另需 TorrServer。仓库提供的下载命令 `pnpm --filter @sniffcast/gateway download:torrserver` 仅适用于 Windows x64。
+磁力播放另需 TorrServer。默认不预装；首次在网页遥控台点击磁力资源时会自动弹出初始化安装界面，按当前电脑系统（macOS / Windows / Linux）自动下载并启动，也可手动执行 `pnpm --filter @sniffcast/gateway download:torrserver`。
 
 ### 第一次投屏
 
