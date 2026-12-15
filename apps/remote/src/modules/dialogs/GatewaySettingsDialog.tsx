@@ -64,6 +64,10 @@ export function GatewaySettingsDialog({
   const [candidates, setCandidates] = useState<NetworkCandidate[]>([]);
   const [lanSelection, setLanSelection] = useState(AUTO_LAN_VALUE);
   const [cacheMb, setCacheMb] = useState(String(DEFAULT_TORRSERVER_CACHE_MB));
+  const [catalog4kvmUrl, setCatalog4kvmUrl] = useState("https://www.4kvm.net");
+  const [catalogCilixiongUrl, setCatalogCilixiongUrl] = useState(
+    "https://www.cilixiong.org"
+  );
 
   const loadConfig = useCallback(async () => {
     setLoading(true);
@@ -75,6 +79,12 @@ export function GatewaySettingsDialog({
       setLanSelection(currentIp ? currentIp : AUTO_LAN_VALUE);
       setCacheMb(
         String(res.config.torrserver_cache_mb || DEFAULT_TORRSERVER_CACHE_MB)
+      );
+      setCatalog4kvmUrl(
+        res.config.catalog_4kvm_url?.trim() || "https://www.4kvm.net"
+      );
+      setCatalogCilixiongUrl(
+        res.config.catalog_cilixiong_url?.trim() || "https://www.cilixiong.org"
       );
     } catch (err) {
       onToast(err instanceof Error ? err.message : String(err), true);
@@ -101,6 +111,9 @@ export function GatewaySettingsDialog({
       await remoteApi.updateConfig({
         lan_ip: lanSelection === AUTO_LAN_VALUE ? "" : lanSelection,
         torrserver_cache_mb: safeCache,
+        catalog_4kvm_url: catalog4kvmUrl.trim() || "https://www.4kvm.net",
+        catalog_cilixiong_url:
+          catalogCilixiongUrl.trim() || "https://www.cilixiong.org",
       });
       onOpenChange(false);
       onToast("设置已保存");
@@ -260,6 +273,44 @@ export function GatewaySettingsDialog({
                 value={cacheMb}
                 onChange={(e) => setCacheMb(e.target.value)}
               />
+            </div>
+
+            <div className="space-y-2.5 rounded-xl border border-border bg-muted/25 p-3">
+              <p className="text-xs font-semibold text-foreground">
+                内置影视资源站点（域名更换时可随时修改）
+              </p>
+              <div className="flex flex-col gap-1">
+                <label
+                  htmlFor="cfg4kvmUrl"
+                  className="text-[11px] font-medium text-muted-foreground"
+                >
+                  4k影视（在线秒播）
+                </label>
+                <Input
+                  id="cfg4kvmUrl"
+                  type="url"
+                  value={catalog4kvmUrl}
+                  onChange={(e) => setCatalog4kvmUrl(e.target.value)}
+                  placeholder="https://www.4kvm.net"
+                  className="h-8 text-xs"
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <label
+                  htmlFor="cfgCilixiongUrl"
+                  className="text-[11px] font-medium text-muted-foreground"
+                >
+                  磁力熊（豆瓣高分与磁力）
+                </label>
+                <Input
+                  id="cfgCilixiongUrl"
+                  type="url"
+                  value={catalogCilixiongUrl}
+                  onChange={(e) => setCatalogCilixiongUrl(e.target.value)}
+                  placeholder="https://www.cilixiong.org"
+                  className="h-8 text-xs"
+                />
+              </div>
             </div>
 
             <div className="flex justify-end gap-2 pt-1">

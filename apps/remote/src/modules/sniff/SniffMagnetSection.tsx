@@ -31,6 +31,8 @@ interface SniffMagnetSectionProps {
   magnets: MagnetCandidate[];
   customTitle: string;
   hasSelectedDevice: boolean;
+  torrserverReady?: boolean;
+  onRequireTorrServer?: (label: string, onReady: () => void) => void;
   onRequireDevice: () => void;
   onCastSuccess: (status: PlaybackStatus) => void;
   onToast: (message: string, isError?: boolean) => void;
@@ -40,6 +42,8 @@ export function SniffMagnetSection({
   magnets,
   customTitle,
   hasSelectedDevice,
+  torrserverReady = true,
+  onRequireTorrServer,
   onRequireDevice,
   onCastSuccess,
   onToast,
@@ -54,11 +58,7 @@ export function SniffMagnetSection({
 
   if (magnets.length === 0) return null;
 
-  const toggleFiles = async (m: MagnetCandidate) => {
-    if (expandedHash === m.infoHash) {
-      setExpandedHash(null);
-      return;
-    }
+  const runToggleFiles = async (m: MagnetCandidate) => {
     setExpandedHash(m.infoHash);
     if (filesByHash[m.infoHash] || m.files?.length) return;
     setInspectingHash(m.infoHash);
@@ -75,7 +75,21 @@ export function SniffMagnetSection({
     }
   };
 
-  const handleCastMagnet = async (
+  const toggleFiles = async (m: MagnetCandidate) => {
+    if (expandedHash === m.infoHash) {
+      setExpandedHash(null);
+      return;
+    }
+    if (!torrserverReady && onRequireTorrServer) {
+      onRequireTorrServer(customTitle.trim() || m.displayName, () => {
+        void runToggleFiles(m);
+      });
+      return;
+    }
+    await runToggleFiles(m);
+  };
+
+  const runCastMagnet = async (
     m: MagnetCandidate,
     title: string,
     fileIndex?: number
@@ -100,6 +114,20 @@ export function SniffMagnetSection({
     } finally {
       setCastingKey(null);
     }
+  };
+
+  const handleCastMagnet = async (
+    m: MagnetCandidate,
+    title: string,
+    fileIndex?: number
+  ) => {
+    if (!torrserverReady && onRequireTorrServer) {
+      onRequireTorrServer(customTitle.trim() || title, () => {
+        void runCastMagnet(m, title, fileIndex);
+      });
+      return;
+    }
+    await runCastMagnet(m, title, fileIndex);
   };
 
   return (

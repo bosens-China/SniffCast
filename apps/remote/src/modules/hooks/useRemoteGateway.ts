@@ -6,6 +6,7 @@ import {
   type HistoryItem,
   type PlaybackStatus,
   type SniffJobSnapshot,
+  type TorrServerStatus,
 } from "@sniffcast/shared";
 import { remoteApi } from "./client";
 import {
@@ -17,7 +18,8 @@ import {
 type WsPayload =
   | { type: "status"; data: PlaybackStatus }
   | { type: "sniff_job"; data: SniffJobSnapshot }
-  | { type: "auth_browser"; data: BrowserAuthStatus };
+  | { type: "auth_browser"; data: BrowserAuthStatus }
+  | { type: "torrserver_install"; data: TorrServerStatus };
 
 export function useRemoteGateway(
   showToast: (message: string, isError?: boolean) => void
@@ -30,6 +32,8 @@ export function useRemoteGateway(
   const [refreshingHistory, setRefreshingHistory] = useState(false);
   const [wsConnected, setWsConnected] = useState(false);
   const [authStatus, setAuthStatus] = useState<BrowserAuthStatus | null>(null);
+  const [torrserverStatus, setTorrserverStatus] =
+    useState<TorrServerStatus | null>(null);
   const [activeJob, setActiveJob] = useState<SniffJobSnapshot | null>(null);
   const [submittingJob, setSubmittingJob] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
@@ -84,12 +88,22 @@ export function useRemoteGateway(
     }
   }, []);
 
+  const refreshTorrServerStatus = useCallback(async () => {
+    try {
+      const next = await remoteApi.getTorrServerStatus();
+      setTorrserverStatus(next);
+    } catch {
+      // Older gateway or transient offline
+    }
+  }, []);
+
   useEffect(() => {
     void refreshStatus();
     void loadDevices();
     void loadHistory();
     void refreshAuthStatus();
-  }, [refreshStatus, loadDevices, loadHistory, refreshAuthStatus]);
+    void refreshTorrServerStatus();
+  }, [refreshStatus, loadDevices, loadHistory, refreshAuthStatus, refreshTorrServerStatus]);
 
   useEffect(() => {
     let disposed = false;
@@ -127,6 +141,8 @@ export function useRemoteGateway(
             }
           } else if (msg.type === "auth_browser" && msg.data) {
             setAuthStatus(msg.data);
+          } else if (msg.type === "torrserver_install" && msg.data) {
+            setTorrserverStatus(msg.data);
           }
         } catch {
           // Ignore malformed WS frames
@@ -275,6 +291,11 @@ export function useRemoteGateway(
     }
   }, [showToast, resetJobOnNotFound]);
 
+  const clearActiveJob = useCallback(() => {
+    activeJobIdRef.current = null;
+    setActiveJob(null);
+  }, []);
+
   const openAuthWindow = useCallback(
     async (url?: string) => {
       setAuthBusy(true);
@@ -345,6 +366,7 @@ export function useRemoteGateway(
     refreshingHistory,
     wsConnected,
     authStatus,
+    torrserverStatus,
     activeJob,
     submittingJob,
     authBusy,
@@ -353,9 +375,12 @@ export function useRemoteGateway(
     loadDevices,
     loadHistory,
     refreshAuthStatus,
+    refreshTorrServerStatus,
+    setTorrserverStatus,
     updateDevicesState,
     startSniff,
     cancelSniff,
+    clearActiveJob,
     openAuthWindow,
     completeAuth,
     clearAuth,

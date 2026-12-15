@@ -24,6 +24,8 @@ export interface GatewayConfig {
   torrserver_cache_mb: number;
   ssdp_timeout: number;
   poll_interval_sec: number;
+  catalog_4kvm_url?: string;
+  catalog_cilixiong_url?: string;
 }
 
 export interface GatewayConfigResponse {

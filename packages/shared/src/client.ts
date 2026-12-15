@@ -1,5 +1,13 @@
 import type { TestCastMode } from "./constants";
 import type {
+  CatalogDetailResponse,
+  CatalogFeedKind,
+  CatalogFeedResponse,
+  CatalogResolveParams,
+  CatalogSearchResponse,
+  TorrServerStatus,
+} from "./catalog/types";
+import type {
   BrowserAuthStatus,
   CastDirectPayload,
   CastJobKind,
@@ -66,6 +74,8 @@ export interface GatewayConfigPatch {
   proxy_url?: string;
   torrserver_cache_mb?: number;
   ssdp_timeout?: number;
+  catalog_4kvm_url?: string;
+  catalog_cilixiong_url?: string;
 }
 
 type JsonBody = Record<string, unknown>;
@@ -263,6 +273,14 @@ export class GatewayClient {
     );
   }
 
+  getTorrServerStatus() {
+    return this.request<TorrServerStatus>("/api/magnet/torrserver/status");
+  }
+
+  installTorrServer() {
+    return this.post<TorrServerStatus>("/api/magnet/torrserver/install");
+  }
+
   play(deviceTarget?: string) { return this.control("play", {}, deviceTarget); }
   pause(deviceTarget?: string) { return this.control("pause", {}, deviceTarget); }
   stop(deviceTarget?: string) { return this.control("stop", {}, deviceTarget); }
@@ -331,5 +349,34 @@ export class GatewayClient {
     return this.request<{ ok: boolean }>(`/api/history/${encodeURIComponent(id)}`, {
       method: "DELETE",
     });
+  }
+
+  getCatalogFeed(
+    feed: CatalogFeedKind = "douban_top250",
+    page = 1,
+    refresh = false
+  ) {
+    const qs = new URLSearchParams({
+      feed,
+      page: String(page),
+      ...(refresh ? { refresh: "true" } : {}),
+    });
+    return this.request<CatalogFeedResponse>(`/api/catalog/feed?${qs.toString()}`);
+  }
+
+  searchCatalog(query: string) {
+    const qs = new URLSearchParams({ q: query.trim() });
+    return this.request<CatalogSearchResponse>(`/api/catalog/search?${qs.toString()}`);
+  }
+
+  resolveCatalogItem(params: CatalogResolveParams) {
+    const qs = new URLSearchParams();
+    if (params.title) qs.set("title", params.title);
+    if (params.source) qs.set("source", params.source);
+    if (params.detail_url) qs.set("detail_url", params.detail_url);
+    if (params.year) qs.set("year", params.year);
+    if (params.rating) qs.set("rating", params.rating);
+    if (params.poster_url) qs.set("poster_url", params.poster_url);
+    return this.request<CatalogDetailResponse>(`/api/catalog/resolve?${qs.toString()}`);
   }
 }
