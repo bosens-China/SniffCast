@@ -9,6 +9,7 @@ from fastapi.responses import Response, StreamingResponse
 
 from backend.core.http import dlna_headers
 from backend.magnet.engine import MagnetEngine, get_magnet_engine
+from backend.magnet.installer import torrserver_installer
 from backend.magnet.models import CastMagnetRequest, InspectMagnetRequest
 
 router = APIRouter()
@@ -39,6 +40,20 @@ def _serve_mux_response(
         media_type=media_type,
         headers=headers,
     )
+
+
+@router.get("/api/magnet/torrserver/status")
+async def api_torrserver_status(
+    engine: MagnetEngine = Depends(get_magnet_engine),
+) -> dict[str, Any]:
+    return await torrserver_installer.get_status(engine)
+
+
+@router.post("/api/magnet/torrserver/install")
+async def api_torrserver_install(
+    engine: MagnetEngine = Depends(get_magnet_engine),
+) -> dict[str, Any]:
+    return await torrserver_installer.start_install(engine)
 
 
 @router.post("/api/magnet/inspect")

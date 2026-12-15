@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import platform
 import re
 from pathlib import Path
 from typing import Any, Sequence
@@ -11,7 +12,15 @@ from urllib.parse import parse_qsl, quote, unquote, urlparse
 from backend.core.storage import BASE_DIR, DATA_DIR
 from backend.magnet.metadata.subtitles import filter_and_match_torrent_files
 
-TORRSERVER_BIN = BASE_DIR / "bin" / "TorrServer.exe"
+
+def default_torrserver_bin(system_name: str | None = None) -> Path:
+    """Return platform-appropriate default TorrServer binary path under apps/gateway/bin/."""
+    sys_name = (system_name or platform.system()).strip().lower()
+    filename = "TorrServer.exe" if sys_name.startswith("win") else "TorrServer"
+    return BASE_DIR / "bin" / filename
+
+
+TORRSERVER_BIN = default_torrserver_bin()
 TORRSERVER_DATA_DIR = DATA_DIR / "torrserver"
 TORRSERVER_SUBS_DIR = TORRSERVER_DATA_DIR / "subs"
 

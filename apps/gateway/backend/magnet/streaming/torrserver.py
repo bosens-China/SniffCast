@@ -60,6 +60,15 @@ class TorrServerMixin:
         except Exception:
             return False
 
+    async def is_available(self) -> bool:
+        """Return True if TorrServer binary is present locally or a TorrServer instance is already running."""
+        try:
+            if self._bin_path.exists() and self._bin_path.stat().st_size > 0:
+                return True
+        except OSError:
+            pass
+        return await self._is_torrserver_alive()
+
     async def configure_ram_cache(self, cache_mb: int | None = None) -> dict[str, Any]:
         """Configure TorrServer for pure-RAM caching (zero disk wear)."""
         mb = int(cache_mb if cache_mb is not None else config_manager.config.torrserver_cache_mb)
