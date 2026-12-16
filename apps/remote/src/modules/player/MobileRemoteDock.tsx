@@ -1,6 +1,10 @@
 import { useState } from "react";
-import type { DlnaDevice, PlaybackStatus } from "@sniffcast/shared";
-import { ChevronUp, Pause, Play } from "lucide-react";
+import {
+  formatDuration,
+  type DlnaDevice,
+  type PlaybackStatus,
+} from "@sniffcast/shared";
+import { ChevronUp, Pause, Play, Square } from "lucide-react";
 import { Button } from "@sniffcast/ui/button";
 import { cn } from "@sniffcast/ui/utils";
 import { remoteApi } from "@/modules/hooks/client";
@@ -30,16 +34,18 @@ export function MobileRemoteDock({
   onStatusUpdated,
   onToast,
 }: MobileRemoteDockProps) {
-  const [toggling, setToggling] = useState(false);
+  const [busyAction, setBusyAction] = useState<"toggle" | "stop" | null>(null);
 
   if (!visible && !expanded) return null;
 
   const isPlaying = status?.transport_state === "PLAYING";
   const badge = resolvePlaybackBadgeInfo(status?.transport_state, wsConnected);
   const title = status?.media?.title?.trim() || "当前投屏会话";
+  const duration = Math.max(0, Math.floor(Number(status?.duration) || 0));
+  const position = Math.max(0, Math.floor(Number(status?.position) || 0));
 
   const handleTogglePlay = async () => {
-    setToggling(true);
+    setBusyAction("toggle");
     try {
       const next = isPlaying
         ? await remoteApi.pause()
@@ -48,19 +54,31 @@ export function MobileRemoteDock({
     } catch (err) {
       onToast(err instanceof Error ? err.message : String(err), true);
     } finally {
-      setToggling(false);
+      setBusyAction(null);
+    }
+  };
+
+  const handleStop = async () => {
+    setBusyAction("stop");
+    try {
+      const next = await remoteApi.stop();
+      onStatusUpdated(next);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : String(err), true);
+    } finally {
+      setBusyAction(null);
     }
   };
 
   if (expanded) {
     return (
-      <div className="fixed inset-0 z-40 flex items-end justify-center p-3 lg:hidden">
+      <div className="fixed inset-0 z-40 flex items-end justify-center p-3 sm:p-5">
         <div
           className="fixed inset-0 bg-black/45 backdrop-blur-[2px]"
           onClick={onCollapse}
           aria-hidden="true"
         />
-        <div className="relative z-10 w-full max-w-md">
+        <div className="relative z-10 w-full max-w-lg">
           <CompactRemoteCard
             status={status}
             selectedDevice={selectedDevice}
@@ -76,45 +94,62 @@ export function MobileRemoteDock({
   }
 
   return (
-    <div className="fixed inset-x-3 bottom-3 z-40 mx-auto max-w-md lg:hidden">
-      <div className="flex items-center gap-2 rounded-2xl border border-border bg-card/95 px-3 py-2 shadow-xl backdrop-blur-md">
+    <div className="fixed inset-x-3 bottom-3 z-40 mx-auto max-w-2xl sm:inset-x-6 sm:bottom-4">
+      <div className="flex items-center gap-2.5 rounded-2xl border border-border bg-card/95 px-3.5 py-2 shadow-xl backdrop-blur-md">
         <button
           type="button"
           onClick={onExpand}
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
-          aria-label="展开小遥控器"
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left"
+          aria-label="展开遥控器"
         >
           <span
             className={cn("size-2 shrink-0 rounded-full", badge.dotClass)}
           />
           <div className="min-w-0 flex-1">
-            <p className="truncate text-xs font-semibold text-foreground">
+            <p className="truncate text-xs font-semibold text-foreground sm:text-sm">
               {title}
             </p>
-            <p className="truncate text-[10px] text-muted-foreground">
+            <p className="truncate text-[10px] text-muted-foreground tabular-nums sm:text-xs">
               {status?.device?.name || selectedDevice?.name || "投屏设备"} ·{" "}
               {badge.label}
+              {duration > 0
+                ? ` · ${formatDuration(position)} / ${formatDuration(duration)}`
+                : ""}
             </p>
           </div>
           <ChevronUp className="size-4 shrink-0 text-muted-foreground" />
         </button>
 
-        <Button
-          type="button"
-          size="icon-sm"
-          variant="default"
-          className="size-8 shrink-0 rounded-full"
-          disabled={toggling}
-          onClick={() => void handleTogglePlay()}
-          aria-label={isPlaying ? "暂停" : "播放"}
-          title={isPlaying ? "暂停" : "播放"}
-        >
-          {isPlaying ? (
-            <Pause className="size-3.5 fill-current" />
-          ) : (
-            <Play className="ml-0.5 size-3.5 fill-current" />
-          )}
-        </Button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Button
+            type="button"
+            size="icon-sm"
+            variant="default"
+            className="size-8 rounded-full"
+            disabled={busyAction !== null}
+            onClick={() => void handleTogglePlay()}
+            aria-label={isPlaying ? "暂停" : "播放"}
+            title={isPlaying ? "暂停" : "播放"}
+          >
+            {isPlaying ? (
+              <Pause className="size-3.5 fill-current" />
+            ) : (
+              <Play className="ml-0.5 size-3.5 fill-current" />
+            )}
+          </Button>
+          <Button
+            type="button"
+            size="icon-sm"
+            variant="ghost"
+            className="hidden size-8 rounded-full text-muted-foreground hover:bg-destructive/15 hover:text-destructive sm:inline-flex"
+            disabled={busyAction !== null}
+            onClick={() => void handleStop()}
+            aria-label="停止投屏"
+            title="停止投屏"
+          >
+            <Square className="size-3.5 fill-current" />
+          </Button>
+        </div>
       </div>
     </div>
   );

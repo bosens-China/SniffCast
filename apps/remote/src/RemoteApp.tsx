@@ -9,10 +9,7 @@ import { CatalogDetailPanel } from "@/modules/catalog/CatalogDetailPanel";
 import { CatalogPosterWall } from "@/modules/catalog/CatalogPosterWall";
 import { CatalogSearchResults } from "@/modules/catalog/CatalogSearchResults";
 import { useRemoteCatalog } from "@/modules/catalog/useRemoteCatalog";
-import {
-  MobileHistoryStrip,
-  SidebarHistoryCard,
-} from "@/modules/components/HistorySections";
+import { ContinueWatchingSection } from "@/modules/components/HistorySections";
 import { RemoteHeader } from "@/modules/components/RemoteHeader";
 import { CapabilitiesDialog } from "@/modules/dialogs/CapabilitiesDialog";
 import { DeviceAndTestDialog } from "@/modules/dialogs/DeviceAndTestDialog";
@@ -22,7 +19,6 @@ import { TorrServerInstallDialog } from "@/modules/dialogs/TorrServerInstallDial
 import { useRemoteGateway } from "@/modules/hooks/useRemoteGateway";
 import { useRemoteTheme } from "@/modules/hooks/useRemoteTheme";
 import { useRemoteToast } from "@/modules/hooks/useRemoteToast";
-import { CompactRemoteCard } from "@/modules/player/CompactRemoteCard";
 import { MobileRemoteDock } from "@/modules/player/MobileRemoteDock";
 import { hasActivePlayback } from "@/modules/sniff/helpers";
 import { SniffWorkspace } from "@/modules/sniff/SniffWorkspace";
@@ -184,9 +180,10 @@ export function RemoteApp() {
         onOpenSettings={() => setSettingsOpen(true)}
       />
     ) : (
-      <div className="flex flex-col gap-3.5">
-        <MobileHistoryStrip
+      <div className="flex flex-col gap-5">
+        <ContinueWatchingSection
           items={gateway.history}
+          refreshing={gateway.refreshingHistory}
           onRefresh={() => void gateway.loadHistory()}
           onOpenAll={() => setHistoryOpen(true)}
           onResumed={handleCastSuccess}
@@ -213,8 +210,8 @@ export function RemoteApp() {
     <div className="min-h-dvh bg-background text-foreground">
       <div
         className={cn(
-          "mx-auto flex w-full max-w-5xl flex-col gap-3.5 px-3 py-3 sm:px-5 sm:py-5",
-          showMobileDock && !remoteOverlayOpen && "pb-20 lg:pb-5"
+          "mx-auto flex w-full max-w-screen-2xl flex-col gap-4 px-3 py-3 sm:px-6 sm:py-5",
+          showMobileDock && !remoteOverlayOpen && "pb-24"
         )}
       >
         <RemoteHeader
@@ -229,52 +226,31 @@ export function RemoteApp() {
           onOpenSettings={() => setSettingsOpen(true)}
         />
 
-        <main className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
-          <div className="min-w-0 lg:col-span-7">
-            <SniffWorkspace
-              job={gateway.activeJob}
-              submitting={gateway.submittingJob}
-              searching={catalog.searchLoading}
-              authStatus={gateway.authStatus}
-              authBusy={gateway.authBusy}
-              status={gateway.status}
-              hasSelectedDevice={Boolean(gateway.selectedDevice)}
-              torrserverReady={torrserverReady}
-              preferredTitle={preferredTitle}
-              preferredPoster={preferredPoster}
-              discoverySlot={discoverySlot}
-              onSearchCatalog={catalog.searchCatalog}
-              onStartSniff={handleStartDirectSniff}
-              onCancelSniff={gateway.cancelSniff}
-              onClearJob={handleClearJob}
-              onRequireTorrServer={ensureTorrServer}
-              onOpenAuth={gateway.openAuthWindow}
-              onCompleteAuth={gateway.completeAuth}
-              onRequireDevice={handleRequireDevice}
-              onCastSuccess={handleCastSuccess}
-              onOpenRemote={() => setRemoteOverlayOpen(true)}
-              onToast={showToast}
-            />
-          </div>
-
-          <aside className="hidden min-w-0 lg:col-span-5 lg:flex lg:flex-col lg:gap-4">
-            <CompactRemoteCard
-              status={gateway.status}
-              selectedDevice={gateway.selectedDevice}
-              wsConnected={gateway.wsConnected}
-              onStatusUpdated={gateway.applyPlaybackStatus}
-              onToast={showToast}
-            />
-
-            <SidebarHistoryCard
-              items={gateway.history}
-              refreshing={gateway.refreshingHistory}
-              onRefresh={() => void gateway.loadHistory()}
-              onOpenAll={() => setHistoryOpen(true)}
-              onResumed={handleCastSuccess}
-              onToast={showToast}
-            />
-          </aside>
+        <main className="min-w-0">
+          <SniffWorkspace
+            job={gateway.activeJob}
+            submitting={gateway.submittingJob}
+            searching={catalog.searchLoading}
+            authStatus={gateway.authStatus}
+            authBusy={gateway.authBusy}
+            status={gateway.status}
+            hasSelectedDevice={Boolean(gateway.selectedDevice)}
+            torrserverReady={torrserverReady}
+            preferredTitle={preferredTitle}
+            preferredPoster={preferredPoster}
+            discoverySlot={discoverySlot}
+            onSearchCatalog={catalog.searchCatalog}
+            onStartSniff={handleStartDirectSniff}
+            onCancelSniff={gateway.cancelSniff}
+            onClearJob={handleClearJob}
+            onRequireTorrServer={ensureTorrServer}
+            onOpenAuth={gateway.openAuthWindow}
+            onCompleteAuth={gateway.completeAuth}
+            onRequireDevice={handleRequireDevice}
+            onCastSuccess={handleCastSuccess}
+            onOpenRemote={() => setRemoteOverlayOpen(true)}
+            onToast={showToast}
+          />
         </main>
       </div>
 
@@ -346,7 +322,7 @@ export function RemoteApp() {
           className={cn(
             "pointer-events-none fixed inset-x-0 z-50 flex justify-center px-4",
             showMobileDock && !remoteOverlayOpen
-              ? "bottom-20 lg:bottom-5"
+              ? "bottom-20"
               : "bottom-5"
           )}
         >

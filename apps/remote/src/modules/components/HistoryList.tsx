@@ -15,7 +15,7 @@ import {
   resolveHistoryPosterSrc,
 } from "./historyHelpers";
 
-export type HistoryLayoutMode = "grid" | "row" | "strip";
+export type HistoryLayoutMode = "grid" | "row" | "strip" | "showcase";
 
 interface HistoryListProps {
   items: HistoryItem[];
@@ -240,7 +240,9 @@ export function HistoryList({
       className={cn(
         layout === "strip"
           ? "flex snap-x snap-mandatory gap-2.5 overflow-x-auto pb-1"
-          : "grid grid-cols-1 gap-2.5 sm:grid-cols-2"
+          : layout === "showcase"
+            ? "flex snap-x snap-mandatory gap-3 overflow-x-auto pb-1 md:grid md:grid-cols-3 md:overflow-visible md:pb-0 lg:grid-cols-4 xl:grid-cols-5"
+            : "grid grid-cols-1 gap-2.5 sm:grid-cols-2"
       )}
     >
       {visibleItems.map((item) => {
@@ -251,7 +253,8 @@ export function HistoryList({
             key={item.id}
             className={cn(
               "group relative flex flex-col overflow-hidden rounded-xl border border-border bg-card shadow-2xs transition-colors hover:border-foreground/25",
-              layout === "strip" && "w-[172px] shrink-0 snap-start"
+              layout === "strip" && "w-[172px] shrink-0 snap-start",
+              layout === "showcase" && "w-[186px] shrink-0 snap-start md:w-auto md:shrink"
             )}
           >
             <button
@@ -266,7 +269,7 @@ export function HistoryList({
                 <p
                   className={cn(
                     "text-xs font-medium leading-snug text-foreground group-hover:text-primary",
-                    layout === "strip" ? "line-clamp-1" : "line-clamp-2"
+                    layout === "strip" || layout === "showcase" ? "line-clamp-1" : "line-clamp-2"
                   )}
                 >
                   {label}

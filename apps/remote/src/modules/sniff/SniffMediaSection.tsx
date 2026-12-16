@@ -308,7 +308,7 @@ export function SniffMediaSection({
                           type="button"
                           size="sm"
                           variant="secondary"
-                          className="border border-border lg:hidden"
+                          className="border border-border"
                           onClick={onOpenRemote}
                         >
                           <SlidersHorizontal className="size-3.5" />

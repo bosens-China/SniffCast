@@ -124,6 +124,7 @@ export function CatalogSearchResults({
             </div>
           ) : null}
 
+          <div className="grid grid-cols-1 items-start gap-3.5 lg:grid-cols-2">
           <Card className="border-border bg-card">
             <CardContent className="space-y-2.5 p-3">
               <div className="flex items-center justify-between gap-2">
@@ -236,6 +237,7 @@ export function CatalogSearchResults({
               )}
             </CardContent>
           </Card>
+          </div>
         </>
       )}
     </section>

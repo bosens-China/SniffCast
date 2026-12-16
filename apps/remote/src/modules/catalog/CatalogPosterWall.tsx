@@ -161,8 +161,8 @@ export function CatalogPosterWall({
       ) : null}
 
       {loading && items.length === 0 ? (
-        <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4">
-          {Array.from({ length: 8 }).map((_, idx) => (
+        <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4 sm:gap-3.5 md:grid-cols-5 xl:grid-cols-6">
+          {Array.from({ length: 12 }).map((_, idx) => (
             <div key={idx} className="flex flex-col gap-1.5">
               <div className="aspect-[2/3] w-full animate-pulse rounded-xl bg-muted" />
               <div className="h-3 w-3/4 animate-pulse rounded bg-muted" />
@@ -195,7 +195,7 @@ export function CatalogPosterWall({
         </Card>
       ) : (
         <>
-          <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4">
+          <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4 sm:gap-3.5 md:grid-cols-5 xl:grid-cols-6">
             {items.map((card) => (
               <PosterCard key={card.id} card={card} onSelect={onSelectItem} />
             ))}
