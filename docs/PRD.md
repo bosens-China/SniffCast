@@ -18,7 +18,7 @@
 
 局域网网页遥控台面向手机 H5 与平板，与电脑端 Chrome 扩展保持能力对齐，同时保持电脑端扩展原样不动。
 
-网页遥控台与扩展分别构建，共用 [UI 组件和主题](../packages/ui)以及[网关客户端和类型](../packages/shared)。[本地开发](../README.md#本地开发)时可同时启动扩展、网页遥控台和网关。前端与后端统一以根路径 `/` 提供服务（后端接口与流媒体固定使用 `/api`、`/proxy`、`/media`、`/ws` 前缀，前端始终使用 `base: "/"`）；本地 `pnpm dev` 模式下网关 `/` 自动 302 跳转至 Vite 开发地址（`http://127.0.0.1:5173/`），生产与 Docker 环境由网关在 8000 端口统一托管。
+网页遥控台与扩展分别构建，共用 [UI 组件和主题](../packages/ui)以及[网关客户端和类型](../packages/shared)。[本地开发](../README.md#本地开发)时可同时启动扩展、网页遥控台和网关。前端始终使用根路径 `base: "/"`，后端接口与流媒体固定使用 `/api`、`/proxy`、`/media`、`/ws` 前缀。本地 `pnpm dev` 下 8000 端口仅作为纯 API 网关（不返回旧静态页、不硬编码 Vite 端口），前端按 Vite 终端输出的实际端口访问；生产环境通过 Docker Compose 由 Nginx 托管前端并反向代理到独立后端服务。
 
 - **输入优先与影视发现**：顶部以胶囊展示当前投屏设备，点击按需打开设备切换、联调测试、解码能力、播放历史与设置弹窗；首屏聚焦“搜片名 / 贴链接”二合一输入框，未处于解析态时默认展示轻量海报墙（`豆瓣高分` 来自磁力熊 Top250 且支持翻页，`近期热播` 来自 4k影视首页，海报经网关光栅图白名单反代与本地定时缓存展示）。页面采用全宽响应式布局（桌面端放宽至 `max-w-screen-2xl`、海报墙自适应 3~6 列，详情与搜索结果桌面端双源并排，取消常驻右侧栏）；发起投屏或存在活跃播放时，全端统一在底部弹出可收起/展开的紧凑遥控控制条。
 - **双源聚合与优先展示**：关键词搜索与点选海报后，网关并行检索内置的 `4k影视` 与 `磁力熊` 站点，按“4k影视在线秒播优先、磁力熊高清磁力托底”同时展示，单站异常时自动降级并提示在网关设置中随时更换站点域名；仅点选 4k影视播放时才按需触发无头 Chrome 嗅探 `.m3u8`。TorrServer 默认不预装，用户点击磁力资源时若未安装，弹出初始化安装界面并按当前网关系统（macOS / Windows / Linux）自动下载、校验、启动并展示实时进度，就绪后自动继续播放。YouTube 继续通过粘贴链接直投，不混入电影关键词搜索。
@@ -31,5 +31,5 @@
 
 ## 生产部署与分发
 
-- **容器化托管（H5 + 网关一体）**：生产环境通过根目录 [Dockerfile](../Dockerfile) 与 [docker-compose.yml](../docker-compose.yml) 将 H5 网页遥控台静态资源与 Python 网关（含 `ffmpeg`、`node` 与 Playwright Chromium）打包为单镜像（默认 `boses/sniffcast:latest`），默认使用 `network_mode: host` 以支持局域网 DLNA SSDP 组播发现，并持久化 `data/` 与 `bin/` 目录。
-- **GitHub Actions CI 与扩展分发**：[CI 工作流](../.github/workflows/ci.yml) 在推送与 PR 时执行仓库全量校验与扩展打包；[发布工作流](../.github/workflows/release.yml) 负责将多架构镜像推送至 Docker Hub（`DOCKERHUB_USERNAME` 默认 `boses` + `DOCKERHUB_TOKEN`），并在打 `v*` 标签或手动指定版本号时将 Chrome 扩展 `.zip` 与 `SHA256SUMS.txt` 上传至 GitHub Release 分发。详见[部署与 CI 说明](../README.md#docker-compose-生产部署)。
+- **容器化编排（Nginx 前端反代 + 独立后端网关）**：生产环境通过 [docker-compose.yml](../docker-compose.yml) 编排两个独立服务——`web`（[docker/web.Dockerfile](../docker/web.Dockerfile) + [docker/nginx.conf.template](../docker/nginx.conf.template)，镜像 `boses/sniffcast-web:latest`）以 Nginx 在根路径 `/` 托管 H5 并无缓冲反向代理 `/api`、`/proxy`、`/media`、`/ws`；`gateway`（[docker/gateway.Dockerfile](../docker/gateway.Dockerfile)，镜像 `boses/sniffcast-gateway:latest`）独立运行 Python 网关（含 `ffmpeg`、`node` 与 Playwright Chromium），默认使用 `network_mode: host` 支持 DLNA SSDP 组播发现并持久化 `data/` 与 `bin/`。
+- **GitHub Actions CI 与扩展分发**：[CI 工作流](../.github/workflows/ci.yml) 在推送与 PR 时执行仓库全量校验、扩展打包与双镜像构建验证；[发布工作流](../.github/workflows/release.yml) 并行构建推送 `boses/sniffcast-web` 与 `boses/sniffcast-gateway` 多架构镜像（`DOCKERHUB_USERNAME` 默认 `boses` + `DOCKERHUB_TOKEN`），并在打 `v*` 标签或手动指定版本号时将 Chrome 扩展 `.zip` 与 `SHA256SUMS.txt` 上传至 GitHub Release 分发。详见[部署与 CI 说明](../README.md#docker-compose-生产部署)。
