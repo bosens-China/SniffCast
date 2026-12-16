@@ -32,6 +32,7 @@ interface SniffWorkspaceProps {
   hasSelectedDevice: boolean;
   torrserverReady?: boolean;
   preferredTitle?: string;
+  preferredPoster?: string;
   discoverySlot?: ReactNode;
   onSearchCatalog: (query: string) => Promise<void>;
   onStartSniff: (url: string, forceBrowser?: boolean) => Promise<unknown>;
@@ -56,6 +57,7 @@ export function SniffWorkspace({
   hasSelectedDevice,
   torrserverReady,
   preferredTitle,
+  preferredPoster,
   discoverySlot,
   onSearchCatalog,
   onStartSniff,
@@ -303,6 +305,7 @@ export function SniffWorkspace({
             <SniffYouTubeCard
               youtube={job.youtube}
               customTitle={effectiveTitle}
+              customPoster={preferredPoster}
               status={status}
               hasSelectedDevice={hasSelectedDevice}
               onRequireDevice={onRequireDevice}
@@ -317,6 +320,7 @@ export function SniffWorkspace({
             media={media}
             videoSummary={job.video_summary}
             customTitle={effectiveTitle}
+            customPoster={preferredPoster}
             status={status}
             hasSelectedDevice={hasSelectedDevice}
             onRequireDevice={onRequireDevice}
@@ -328,6 +332,7 @@ export function SniffWorkspace({
           <SniffMagnetSection
             magnets={magnets}
             customTitle={effectiveTitle}
+            customPoster={preferredPoster}
             hasSelectedDevice={hasSelectedDevice}
             torrserverReady={torrserverReady}
             onRequireTorrServer={onRequireTorrServer}

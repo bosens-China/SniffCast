@@ -180,6 +180,14 @@ export function useRemoteGateway(
     };
   }, [applyPlaybackStatus]);
 
+  useEffect(() => {
+    if (!wsConnected) return;
+    void loadDevices();
+    void loadHistory();
+    void refreshAuthStatus();
+    void refreshTorrServerStatus();
+  }, [wsConnected, loadDevices, loadHistory, refreshAuthStatus, refreshTorrServerStatus]);
+
   const resetJobOnNotFound = useCallback(
     (err: unknown, jobId: string, message: string, isError: boolean) => {
       if (

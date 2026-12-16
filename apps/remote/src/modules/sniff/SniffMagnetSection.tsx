@@ -30,6 +30,7 @@ import { remoteApi } from "@/modules/hooks/client";
 interface SniffMagnetSectionProps {
   magnets: MagnetCandidate[];
   customTitle: string;
+  customPoster?: string;
   hasSelectedDevice: boolean;
   torrserverReady?: boolean;
   onRequireTorrServer?: (label: string, onReady: () => void) => void;
@@ -41,6 +42,7 @@ interface SniffMagnetSectionProps {
 export function SniffMagnetSection({
   magnets,
   customTitle,
+  customPoster,
   hasSelectedDevice,
   torrserverReady = true,
   onRequireTorrServer,
@@ -104,6 +106,7 @@ export function SniffMagnetSection({
       const next = await remoteApi.castMagnet({
         magnet_uri: m.magnetUri,
         title: customTitle.trim() || title,
+        poster_url: customPoster || undefined,
         subtitle_mode: subtitleMode,
         ...(fileIndex !== undefined ? { file_index: fileIndex } : {}),
       });

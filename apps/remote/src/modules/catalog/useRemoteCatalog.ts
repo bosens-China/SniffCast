@@ -33,7 +33,8 @@ function createEmptyBucket(): FeedBucketState {
 }
 
 export function useRemoteCatalog(
-  showToast: (message: string, isError?: boolean) => void
+  showToast: (message: string, isError?: boolean) => void,
+  gatewayOnline = true
 ) {
   const [activeFeed, setActiveFeed] = useState<CatalogFeedKind>("douban_top250");
   const [feeds, setFeeds] = useState<Record<CatalogFeedKind, FeedBucketState>>({
@@ -127,6 +128,17 @@ export function useRemoteCatalog(
   useEffect(() => {
     void loadFeed("douban_top250", 1, false);
   }, [loadFeed]);
+
+  const prevGatewayOnlineRef = useRef(gatewayOnline);
+  useEffect(() => {
+    const cameOnline = gatewayOnline && !prevGatewayOnlineRef.current;
+    prevGatewayOnlineRef.current = gatewayOnline;
+    if (!cameOnline) return;
+    const bucket = feeds[activeFeed];
+    if (bucket.items.length === 0 && !bucket.loading && bucket.error) {
+      void loadFeed(activeFeed, 1, false);
+    }
+  }, [activeFeed, feeds, gatewayOnline, loadFeed]);
 
   const selectFeed = useCallback(
     (feed: CatalogFeedKind) => {

@@ -44,6 +44,7 @@ interface SniffMediaSectionProps {
   media: SniffedMedia[];
   videoSummary?: PageVideoSummary | null;
   customTitle: string;
+  customPoster?: string;
   status: PlaybackStatus | null;
   hasSelectedDevice: boolean;
   onRequireDevice: () => void;
@@ -81,6 +82,7 @@ export function SniffMediaSection({
   media,
   videoSummary,
   customTitle,
+  customPoster,
   status,
   hasSelectedDevice,
   onRequireDevice,
@@ -129,6 +131,7 @@ export function SniffMediaSection({
         media_id: item.id,
         ...(variantUrl ? { variant_url: variantUrl } : {}),
         title: customTitle.trim() || item.title,
+        poster_url: customPoster || videoSummary?.posterUrl || undefined,
       });
       onCastSuccess(next);
       onToast("已推送视频流至投屏设备");

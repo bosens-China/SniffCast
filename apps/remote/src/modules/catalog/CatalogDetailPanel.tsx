@@ -29,7 +29,7 @@ interface CatalogDetailPanelProps {
   onBack: () => void;
   onBackToFeed: () => void;
   onSniffOnline: (card: CatalogCard) => void;
-  onSelectMagnet: (magnet: CatalogMagnetItem, title: string) => void;
+  onSelectMagnet: (magnet: CatalogMagnetItem, title: string, posterUrl?: string) => void;
   onInstallTorrServer: () => void;
   onOpenSettings: () => void;
 }
@@ -250,7 +250,7 @@ export function CatalogDetailPanel({
                         size="sm"
                         variant="secondary"
                         className="h-7 shrink-0 px-2.5 text-xs"
-                        onClick={() => onSelectMagnet(magnet, title)}
+                        onClick={() => onSelectMagnet(magnet, title, posterUrl)}
                       >
                         <Magnet className="size-3" />
                         选集投屏

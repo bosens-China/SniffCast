@@ -4,15 +4,15 @@ import type {
   CatalogMagnetItem,
   PlaybackStatus,
 } from "@sniffcast/shared";
-import { History, RefreshCw } from "lucide-react";
-import { Button } from "@sniffcast/ui/button";
-import { Card, CardContent, CardHeader } from "@sniffcast/ui/card";
 import { cn } from "@sniffcast/ui/utils";
 import { CatalogDetailPanel } from "@/modules/catalog/CatalogDetailPanel";
 import { CatalogPosterWall } from "@/modules/catalog/CatalogPosterWall";
 import { CatalogSearchResults } from "@/modules/catalog/CatalogSearchResults";
 import { useRemoteCatalog } from "@/modules/catalog/useRemoteCatalog";
-import { HistoryList } from "@/modules/components/HistoryList";
+import {
+  MobileHistoryStrip,
+  SidebarHistoryCard,
+} from "@/modules/components/HistorySections";
 import { RemoteHeader } from "@/modules/components/RemoteHeader";
 import { CapabilitiesDialog } from "@/modules/dialogs/CapabilitiesDialog";
 import { DeviceAndTestDialog } from "@/modules/dialogs/DeviceAndTestDialog";
@@ -31,7 +31,7 @@ export function RemoteApp() {
   const { themeMode, setTheme } = useRemoteTheme();
   const { toast, showToast } = useRemoteToast();
   const gateway = useRemoteGateway(showToast);
-  const catalog = useRemoteCatalog(showToast);
+  const catalog = useRemoteCatalog(showToast, gateway.wsConnected);
 
   const [devicesOpen, setDevicesOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -43,6 +43,7 @@ export function RemoteApp() {
   const [remoteOverlayOpen, setRemoteOverlayOpen] = useState(false);
   const [hasCastOnce, setHasCastOnce] = useState(false);
   const [preferredTitle, setPreferredTitle] = useState("");
+  const [preferredPoster, setPreferredPoster] = useState("");
 
   const torrStatus = gateway.torrserverStatus;
   const torrserverReady =
@@ -107,16 +108,18 @@ export function RemoteApp() {
   const handleSniffOnline = useCallback(
     (card: CatalogCard) => {
       setPreferredTitle(card.title);
+      setPreferredPoster(card.poster_url || "");
       void gateway.startSniff(card.detail_url);
     },
     [gateway]
   );
 
   const handleSelectMagnet = useCallback(
-    (magnet: CatalogMagnetItem, title: string) => {
+    (magnet: CatalogMagnetItem, title: string, posterUrl?: string) => {
       const label = title || magnet.display_name;
       ensureTorrServer(label, () => {
         setPreferredTitle(label);
+        setPreferredPoster(posterUrl || "");
         void gateway.startSniff(magnet.uri);
       });
     },
@@ -127,6 +130,7 @@ export function RemoteApp() {
     (url: string, forceBrowser?: boolean) => {
       if (!forceBrowser) {
         setPreferredTitle("");
+        setPreferredPoster("");
       }
       return gateway.startSniff(url, forceBrowser);
     },
@@ -135,6 +139,7 @@ export function RemoteApp() {
 
   const handleClearJob = useCallback(() => {
     setPreferredTitle("");
+    setPreferredPoster("");
     gateway.clearActiveJob();
   }, [gateway]);
 
@@ -179,7 +184,16 @@ export function RemoteApp() {
         onOpenSettings={() => setSettingsOpen(true)}
       />
     ) : (
-      <CatalogPosterWall
+      <div className="flex flex-col gap-3.5">
+        <MobileHistoryStrip
+          items={gateway.history}
+          onRefresh={() => void gateway.loadHistory()}
+          onOpenAll={() => setHistoryOpen(true)}
+          onResumed={handleCastSuccess}
+          onToast={showToast}
+        />
+
+        <CatalogPosterWall
         activeFeed={catalog.activeFeed}
         items={catalog.activeBucket.items}
         hasMore={catalog.activeBucket.hasMore}
@@ -191,7 +205,8 @@ export function RemoteApp() {
         onLoadMore={catalog.loadMoreFeed}
         onSelectItem={(card) => void catalog.openItem(card)}
         onOpenSettings={() => setSettingsOpen(true)}
-      />
+        />
+      </div>
     );
 
   return (
@@ -226,6 +241,7 @@ export function RemoteApp() {
               hasSelectedDevice={Boolean(gateway.selectedDevice)}
               torrserverReady={torrserverReady}
               preferredTitle={preferredTitle}
+              preferredPoster={preferredPoster}
               discoverySlot={discoverySlot}
               onSearchCatalog={catalog.searchCatalog}
               onStartSniff={handleStartDirectSniff}
@@ -250,53 +266,14 @@ export function RemoteApp() {
               onToast={showToast}
             />
 
-            <Card>
-              <CardHeader>
-                <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
-                  <History className="size-4 text-muted-foreground" />
-                  <span>最近播放</span>
-                </div>
-                <div className="flex items-center gap-1">
-                  {gateway.history.length > 5 ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="h-7 px-2 text-xs text-muted-foreground"
-                      onClick={() => setHistoryOpen(true)}
-                    >
-                      全部 ({gateway.history.length})
-                    </Button>
-                  ) : null}
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    className="size-7"
-                    onClick={() => void gateway.loadHistory()}
-                    disabled={gateway.refreshingHistory}
-                    aria-label="刷新播放历史"
-                    title="刷新播放历史"
-                  >
-                    <RefreshCw
-                      className={cn(
-                        "size-3.5",
-                        gateway.refreshingHistory && "animate-spin"
-                      )}
-                    />
-                  </Button>
-                </div>
-              </CardHeader>
-              <CardContent>
-                <HistoryList
-                  items={gateway.history}
-                  maxItems={5}
-                  onRefresh={() => void gateway.loadHistory()}
-                  onResumed={handleCastSuccess}
-                  onToast={showToast}
-                />
-              </CardContent>
-            </Card>
+            <SidebarHistoryCard
+              items={gateway.history}
+              refreshing={gateway.refreshingHistory}
+              onRefresh={() => void gateway.loadHistory()}
+              onOpenAll={() => setHistoryOpen(true)}
+              onResumed={handleCastSuccess}
+              onToast={showToast}
+            />
           </aside>
         </main>
       </div>

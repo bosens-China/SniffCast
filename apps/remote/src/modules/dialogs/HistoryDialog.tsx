@@ -32,7 +32,7 @@ export function HistoryDialog({
 }: HistoryDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-lg">
         <DialogHeader>
           <div className="flex items-center justify-between gap-2 pr-6">
             <DialogTitle className="flex items-center gap-2">
@@ -61,6 +61,7 @@ export function HistoryDialog({
         <div className="max-h-[60vh] overflow-y-auto pr-0.5">
           <HistoryList
             items={items}
+            layout="grid"
             onRefresh={onRefresh}
             onResumed={(st) => {
               onResumed(st);

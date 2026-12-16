@@ -23,12 +23,14 @@ import {
   SelectValue,
 } from "@sniffcast/ui/select";
 import { Switch } from "@sniffcast/ui/switch";
+import { resolveHistoryPosterSrc } from "@/modules/components/historyHelpers";
 import { remoteApi } from "@/modules/hooks/client";
 import { buildYouTubeQualityOptions } from "./helpers";
 
 interface SniffYouTubeCardProps {
   youtube: YouTubeInspectResponse;
   customTitle: string;
+  customPoster?: string;
   status: PlaybackStatus | null;
   hasSelectedDevice: boolean;
   onRequireDevice: () => void;
@@ -40,6 +42,7 @@ interface SniffYouTubeCardProps {
 export function SniffYouTubeCard({
   youtube,
   customTitle,
+  customPoster,
   status,
   hasSelectedDevice,
   onRequireDevice,
@@ -53,6 +56,8 @@ export function SniffYouTubeCard({
   } | null>(null);
   const [sponsorblock, setSponsorblock] = useState(true);
   const [casting, setCasting] = useState(false);
+  const [failedThumb, setFailedThumb] = useState<string | null>(null);
+  const thumbSrc = resolveHistoryPosterSrc(youtube.thumbnail || customPoster);
 
   const qualityOptions = buildYouTubeQualityOptions(youtube.available_heights);
   const picked =
@@ -80,6 +85,7 @@ export function SniffYouTubeCard({
       const next = await remoteApi.castYouTube({
         url: youtube.url,
         title: customTitle.trim() || youtube.title,
+        poster_url: youtube.thumbnail || customPoster || undefined,
         quality,
         sponsorblock,
       });
@@ -97,10 +103,11 @@ export function SniffYouTubeCard({
       <CardContent className="space-y-3 p-3.5">
         <div className="flex items-start gap-3">
           <div className="relative h-16 w-28 shrink-0 overflow-hidden rounded-lg border border-border bg-muted">
-            {youtube.thumbnail ? (
+            {thumbSrc && failedThumb !== thumbSrc ? (
               <img
-                src={youtube.thumbnail}
+                src={thumbSrc}
                 alt={youtube.title}
+                onError={() => setFailedThumb(thumbSrc)}
                 className="h-full w-full object-cover"
               />
             ) : null}
