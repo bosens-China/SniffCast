@@ -142,7 +142,9 @@ def parse_cilixiong_detail_magnets_html(page_html: str) -> list[CatalogMagnetIte
     return items
 
 
-async def fetch_cilixiong_top250(base_url: str, *, page: int = 1) -> tuple[list[CatalogCard], bool]:
+async def fetch_cilixiong_top250(
+    base_url: str, *, page: int = 1
+) -> tuple[list[CatalogCard], bool, int]:
     safe_page = max(1, int(page))
     path = "/top250/" if safe_page == 1 else f"/top250/index_{safe_page}.html"
     page_html = await fetch_html(
@@ -150,8 +152,10 @@ async def fetch_cilixiong_top250(base_url: str, *, page: int = 1) -> tuple[list[
         headers={"Referer": f"{base_url}/"},
     )
     cards, max_page = parse_cilixiong_cards_html(page_html, base_url, limit=24)
-    has_more = safe_page < max_page and len(cards) > 0
-    return cards, has_more
+    capped_max = min(30, max_page)
+    total_pages = max(safe_page, capped_max) if cards else max(1, capped_max)
+    has_more = safe_page < total_pages and len(cards) > 0
+    return cards, has_more, total_pages
 
 
 async def search_cilixiong(base_url: str, query: str, *, limit: int = 20) -> list[CatalogCard]:

@@ -36,12 +36,13 @@ class CatalogServiceTests(unittest.IsolatedAsyncioTestCase):
 
             with patch(
                 "backend.catalog.service.fetch_cilixiong_top250",
-                new=AsyncMock(return_value=(sample_cards, True)),
+                new=AsyncMock(return_value=(sample_cards, True, 11)),
             ) as mock_fetch:
                 svc = CatalogService(cache_file=cache_file, check_torrserver=AsyncMock(return_value=False))
                 res1 = await svc.get_feed("douban_top250", page=1)
                 self.assertFalse(res1.cached)
                 self.assertTrue(res1.has_more)
+                self.assertEqual(res1.total_pages, 11)
                 self.assertFalse(res1.torrserver_available)
                 self.assertEqual(len(res1.items), 1)
                 self.assertEqual(mock_fetch.await_count, 1)
@@ -50,6 +51,7 @@ class CatalogServiceTests(unittest.IsolatedAsyncioTestCase):
                 svc2 = CatalogService(cache_file=cache_file, check_torrserver=AsyncMock(return_value=True))
                 res2 = await svc2.get_feed("douban_top250", page=1)
                 self.assertTrue(res2.cached)
+                self.assertEqual(res2.total_pages, 11)
                 self.assertTrue(res2.torrserver_available)
                 self.assertEqual(res2.items[0].title, "肖申克的救赎")
                 self.assertEqual(mock_fetch.await_count, 1)
@@ -61,6 +63,7 @@ class CatalogServiceTests(unittest.IsolatedAsyncioTestCase):
             ):
                 res3 = await svc2.get_feed("douban_top250", page=1, refresh=True)
                 self.assertTrue(res3.cached)
+                self.assertEqual(res3.total_pages, 11)
                 self.assertEqual(len(res3.items), 1)
                 self.assertIn("缓存", res3.error or "")
 

@@ -26,6 +26,7 @@ export interface CatalogMagnetItem {
 export interface CatalogFeedResponse {
   feed: CatalogFeedKind;
   page: number;
+  total_pages?: number;
   has_more: boolean;
   items: CatalogCard[];
   cached: boolean;

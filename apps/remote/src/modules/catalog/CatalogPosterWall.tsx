@@ -2,9 +2,10 @@ import { useState } from "react";
 import type { CatalogCard, CatalogFeedKind } from "@sniffcast/shared";
 import {
   AlertTriangle,
+  ChevronLeft,
+  ChevronRight,
   Film,
   Flame,
-  Loader2,
   RefreshCw,
   Settings2,
   Star,
@@ -16,15 +17,40 @@ import { cn } from "@sniffcast/ui/utils";
 interface CatalogPosterWallProps {
   activeFeed: CatalogFeedKind;
   items: CatalogCard[];
+  page: number;
+  totalPages: number;
   hasMore: boolean;
   loading: boolean;
-  loadingMore: boolean;
   error: string | null;
   onSelectFeed: (feed: CatalogFeedKind) => void;
   onRefresh: () => void;
-  onLoadMore: () => void;
+  onGoToPage: (page: number) => void;
   onSelectItem: (card: CatalogCard) => void;
   onOpenSettings: () => void;
+}
+
+type PageToken = number | "ellipsis-left" | "ellipsis-right";
+
+function getPaginationTokens(current: number, totalPages: number): PageToken[] {
+  const total = Math.max(1, current, totalPages);
+  if (total <= 7) {
+    return Array.from({ length: total }, (_, idx) => idx + 1);
+  }
+  const tokens: PageToken[] = [1];
+  const windowStart = Math.max(2, current - 1);
+  const windowEnd = Math.min(total - 1, current + 1);
+
+  if (windowStart > 2) {
+    tokens.push("ellipsis-left");
+  }
+  for (let p = windowStart; p <= windowEnd; p += 1) {
+    tokens.push(p);
+  }
+  if (windowEnd < total - 1) {
+    tokens.push("ellipsis-right");
+  }
+  tokens.push(total);
+  return tokens;
 }
 
 function PosterCard({
@@ -90,16 +116,30 @@ function PosterCard({
 export function CatalogPosterWall({
   activeFeed,
   items,
+  page,
+  totalPages,
   hasMore,
   loading,
-  loadingMore,
   error,
   onSelectFeed,
   onRefresh,
-  onLoadMore,
+  onGoToPage,
   onSelectItem,
   onOpenSettings,
 }: CatalogPosterWallProps) {
+  const effectiveTotalPages = Math.max(page, totalPages, hasMore ? page + 1 : 1);
+  const showPagination = effectiveTotalPages > 1;
+  const canGoNext = !loading && hasMore;
+  const pageTokens = getPaginationTokens(page, effectiveTotalPages);
+
+  const handlePageChange = (nextPage: number) => {
+    if (loading || nextPage < 1 || nextPage === page) return;
+    onGoToPage(nextPage);
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  };
+
   return (
     <section className="flex flex-col gap-3">
       <div className="flex items-center justify-between gap-2">
@@ -140,17 +180,51 @@ export function CatalogPosterWall({
           </button>
         </div>
 
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="h-7 gap-1 px-2 text-xs text-muted-foreground"
-          disabled={loading}
-          onClick={onRefresh}
-        >
-          <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
-          刷新
-        </Button>
+        <div className="flex items-center gap-1.5">
+          {showPagination ? (
+            <div className="hidden items-center gap-0.5 rounded-lg border border-border bg-muted/40 p-0.5 sm:inline-flex">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="size-6"
+                disabled={page <= 1 || loading}
+                onClick={() => handlePageChange(page - 1)}
+                aria-label="上一页"
+                title="上一页"
+              >
+                <ChevronLeft className="size-3.5" />
+              </Button>
+              <span className="px-1.5 text-[11px] font-medium text-muted-foreground tabular-nums">
+                {page} / {effectiveTotalPages} 页
+              </span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="size-6"
+                disabled={!canGoNext}
+                onClick={() => handlePageChange(page + 1)}
+                aria-label="下一页"
+                title="下一页"
+              >
+                <ChevronRight className="size-3.5" />
+              </Button>
+            </div>
+          ) : null}
+
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-7 gap-1 px-2 text-xs text-muted-foreground"
+            disabled={loading}
+            onClick={onRefresh}
+          >
+            <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
+            刷新
+          </Button>
+        </div>
       </div>
 
       {error && items.length > 0 ? (
@@ -160,9 +234,9 @@ export function CatalogPosterWall({
         </div>
       ) : null}
 
-      {loading && items.length === 0 ? (
-        <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4 sm:gap-3.5 md:grid-cols-5 xl:grid-cols-6">
-          {Array.from({ length: 12 }).map((_, idx) => (
+      {loading ? (
+        <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4 sm:gap-3.5 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7">
+          {Array.from({ length: 14 }).map((_, idx) => (
             <div key={idx} className="flex flex-col gap-1.5">
               <div className="aspect-[2/3] w-full animate-pulse rounded-xl bg-muted" />
               <div className="h-3 w-3/4 animate-pulse rounded bg-muted" />
@@ -182,6 +256,17 @@ export function CatalogPosterWall({
               </p>
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2 pt-0.5">
+              {page > 1 ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => handlePageChange(1)}
+                >
+                  <ChevronLeft className="size-3.5" />
+                  返回第 1 页
+                </Button>
+              ) : null}
               <Button type="button" size="sm" variant="secondary" onClick={onRefresh}>
                 <RefreshCw className="size-3.5" />
                 重试加载
@@ -194,34 +279,73 @@ export function CatalogPosterWall({
           </CardContent>
         </Card>
       ) : (
-        <>
-          <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4 sm:gap-3.5 md:grid-cols-5 xl:grid-cols-6">
-            {items.map((card) => (
-              <PosterCard key={card.id} card={card} onSelect={onSelectItem} />
-            ))}
+        <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4 sm:gap-3.5 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7">
+          {items.map((card) => (
+            <PosterCard key={card.id} card={card} onSelect={onSelectItem} />
+          ))}
+        </div>
+      )}
+
+      {!loading && showPagination ? (
+        <nav
+          aria-label="片单分页"
+          className="flex items-center justify-center gap-1.5 pt-2"
+        >
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-8 gap-1 px-2.5 text-xs"
+            disabled={page <= 1 || loading}
+            onClick={() => handlePageChange(page - 1)}
+          >
+            <ChevronLeft className="size-3.5" />
+            上一页
+          </Button>
+
+          <span className="px-2 text-xs font-medium text-muted-foreground tabular-nums sm:hidden">
+            第 {page} / {effectiveTotalPages} 页
+          </span>
+
+          <div className="hidden items-center gap-1 sm:flex">
+            {pageTokens.map((token) =>
+              typeof token === "number" ? (
+                <Button
+                  key={token}
+                  type="button"
+                  variant={token === page ? "default" : "ghost"}
+                  size="sm"
+                  className="h-8 min-w-8 px-2 text-xs tabular-nums"
+                  disabled={loading}
+                  onClick={() => handlePageChange(token)}
+                  aria-current={token === page ? "page" : undefined}
+                >
+                  {token}
+                </Button>
+              ) : (
+                <span
+                  key={token}
+                  className="px-1 text-xs text-muted-foreground select-none"
+                >
+                  …
+                </span>
+              )
+            )}
           </div>
 
-          {hasMore ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="w-full"
-              disabled={loadingMore}
-              onClick={onLoadMore}
-            >
-              {loadingMore ? (
-                <>
-                  <Loader2 className="size-3.5 animate-spin" />
-                  正在加载更多...
-                </>
-              ) : (
-                "加载更多豆瓣高分电影"
-              )}
-            </Button>
-          ) : null}
-        </>
-      )}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-8 gap-1 px-2.5 text-xs"
+            disabled={!canGoNext}
+            onClick={() => handlePageChange(page + 1)}
+          >
+            下一页
+            <ChevronRight className="size-3.5" />
+          </Button>
+        </nav>
+      ) : null}
     </section>
   );
 }

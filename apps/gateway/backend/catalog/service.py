@@ -97,10 +97,16 @@ class CatalogService:
         if not refresh:
             cached = self._feed_cache.get(cache_key)
             if cached is not None:
+                cached_has_more = bool(cached.get("has_more", False))
+                cached_total = int(
+                    cached.get("total_pages")
+                    or (safe_page + 1 if cached_has_more else safe_page)
+                )
                 return CatalogFeedResponse(
                     feed=feed,
                     page=safe_page,
-                    has_more=bool(cached.get("has_more", False)),
+                    total_pages=max(safe_page, cached_total),
+                    has_more=cached_has_more,
                     items=_extract_cached_cards(cached),
                     cached=True,
                     torrserver_available=torr_ready,
@@ -108,18 +114,27 @@ class CatalogService:
 
         try:
             if feed == "douban_top250":
-                items, has_more = await fetch_cilixiong_top250(url_cilixiong, page=safe_page)
+                items, has_more, total_pages = await fetch_cilixiong_top250(
+                    url_cilixiong, page=safe_page
+                )
             else:
                 items = await fetch_4kvm_hot(url_4kvm, limit=24)
                 has_more = False
+                total_pages = 1
         except Exception as exc:
             logger.warning("Catalog feed %s (page=%d) failed: %s", feed, safe_page, exc)
             stale = self._feed_cache.get(cache_key, allow_stale=True)
             if stale is not None:
+                stale_has_more = bool(stale.get("has_more", False))
+                stale_total = int(
+                    stale.get("total_pages")
+                    or (safe_page + 1 if stale_has_more else safe_page)
+                )
                 return CatalogFeedResponse(
                     feed=feed,
                     page=safe_page,
-                    has_more=bool(stale.get("has_more", False)),
+                    total_pages=max(safe_page, stale_total),
+                    has_more=stale_has_more,
                     items=_extract_cached_cards(stale),
                     cached=True,
                     error=f"刷新失败，已展示缓存列表：{exc}",
@@ -129,6 +144,7 @@ class CatalogService:
             return CatalogFeedResponse(
                 feed=feed,
                 page=safe_page,
+                total_pages=1,
                 has_more=False,
                 items=[],
                 cached=False,
@@ -139,12 +155,17 @@ class CatalogService:
         if items:
             self._feed_cache.set(
                 cache_key,
-                {"has_more": has_more, "items": [item.model_dump() for item in items]},
+                {
+                    "has_more": has_more,
+                    "total_pages": total_pages,
+                    "items": [item.model_dump() for item in items],
+                },
             )
 
         return CatalogFeedResponse(
             feed=feed,
             page=safe_page,
+            total_pages=max(safe_page, total_pages) if items else max(1, total_pages),
             has_more=has_more,
             items=items,
             cached=False,

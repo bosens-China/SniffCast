@@ -136,6 +136,7 @@ class CatalogMagnetItem(BaseModel):
 class CatalogFeedResponse(BaseModel):
     feed: CatalogFeedKind
     page: int = 1
+    total_pages: int = 1
     has_more: bool = False
     items: list[CatalogCard] = Field(default_factory=list)
     cached: bool = False

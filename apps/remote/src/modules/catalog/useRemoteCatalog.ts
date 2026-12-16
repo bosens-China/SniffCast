@@ -6,29 +6,35 @@ import type {
   CatalogSearchResponse,
 } from "@sniffcast/shared";
 import { remoteApi } from "@/modules/hooks/client";
-import { appendUniqueCards } from "./helpers";
 
 export type CatalogViewMode = "feed" | "search" | "detail";
+
+interface FeedPageEntry {
+  items: CatalogCard[];
+  hasMore: boolean;
+}
 
 interface FeedBucketState {
   items: CatalogCard[];
   page: number;
+  totalPages: number;
   hasMore: boolean;
   loading: boolean;
-  loadingMore: boolean;
   error: string | null;
   loaded: boolean;
+  pages: Record<number, FeedPageEntry>;
 }
 
 function createEmptyBucket(): FeedBucketState {
   return {
     items: [],
     page: 1,
+    totalPages: 1,
     hasMore: false,
     loading: false,
-    loadingMore: false,
     error: null,
     loaded: false,
+    pages: {},
   };
 }
 
@@ -71,39 +77,56 @@ export function useRemoteCatalog(
 
   const loadFeed = useCallback(
     async (feed: CatalogFeedKind, page = 1, refresh = false) => {
-      const isLoadMore = page > 1 && !refresh;
+      const safePage = Math.max(1, Math.min(30, page));
       const seq = ++feedSeqRef.current[feed];
 
       setFeeds((prev) => ({
         ...prev,
         [feed]: {
           ...prev[feed],
-          loading: !isLoadMore,
-          loadingMore: isLoadMore,
-          error: isLoadMore ? prev[feed].error : null,
+          loading: true,
+          error: null,
         },
       }));
 
       try {
-        const res = await remoteApi.getCatalogFeed(feed, page, refresh);
+        const res = await remoteApi.getCatalogFeed(feed, safePage, refresh);
         if (feedSeqRef.current[feed] !== seq) return;
         setTorrserverAvailable(res.torrserver_available);
         setFeeds((prev) => {
           const current = prev[feed];
-          const loadMoreFailed = isLoadMore && Boolean(res.error) && res.items.length === 0;
-          const nextItems = isLoadMore
-            ? appendUniqueCards(current.items, res.items)
-            : res.items;
+          const resolvedPage = res.page || safePage;
+          const hasItems = res.items.length > 0;
+          const resolvedTotalPages = hasItems
+            ? res.total_pages !== undefined
+              ? Math.max(resolvedPage, res.total_pages)
+              : Math.max(
+                  resolvedPage,
+                  res.has_more ? resolvedPage + 1 : resolvedPage,
+                  current.totalPages
+                )
+            : Math.max(1, current.totalPages);
+          const basePages = refresh ? {} : current.pages;
+          const nextPages = hasItems
+            ? {
+                ...basePages,
+                [resolvedPage]: {
+                  items: res.items,
+                  hasMore: res.has_more,
+                },
+              }
+            : basePages;
           return {
             ...prev,
             [feed]: {
-              items: nextItems,
-              page: loadMoreFailed ? current.page : res.page,
-              hasMore: loadMoreFailed ? current.hasMore : res.has_more,
+              items: res.items,
+              page: resolvedPage,
+              totalPages: resolvedTotalPages,
+              hasMore: res.has_more,
               loading: false,
-              loadingMore: false,
               error: res.error,
               loaded: true,
+              pages: nextPages,
             },
           };
         });
@@ -115,7 +138,6 @@ export function useRemoteCatalog(
           [feed]: {
             ...prev[feed],
             loading: false,
-            loadingMore: false,
             error: msg,
             loaded: true,
           },
@@ -152,14 +174,33 @@ export function useRemoteCatalog(
   );
 
   const refreshActiveFeed = useCallback(() => {
-    void loadFeed(activeFeed, 1, true);
-  }, [activeFeed, loadFeed]);
-
-  const loadMoreFeed = useCallback(() => {
-    const bucket = feeds[activeFeed];
-    if (!bucket.hasMore || bucket.loading || bucket.loadingMore) return;
-    void loadFeed(activeFeed, bucket.page + 1, false);
+    const currentPage = feeds[activeFeed].page || 1;
+    void loadFeed(activeFeed, currentPage, true);
   }, [activeFeed, feeds, loadFeed]);
+
+  const goToFeedPage = useCallback(
+    (targetPage: number) => {
+      const safePage = Math.max(1, Math.min(30, targetPage));
+      const bucket = feeds[activeFeed];
+      if (bucket.loading || safePage === bucket.page) return;
+      const cached = bucket.pages[safePage];
+      if (cached && cached.items.length > 0) {
+        setFeeds((prev) => ({
+          ...prev,
+          [activeFeed]: {
+            ...prev[activeFeed],
+            items: cached.items,
+            page: safePage,
+            hasMore: cached.hasMore,
+            error: null,
+          },
+        }));
+        return;
+      }
+      void loadFeed(activeFeed, safePage, false);
+    },
+    [activeFeed, feeds, loadFeed]
+  );
 
   const searchCatalog = useCallback(
     async (rawQuery: string) => {
@@ -302,7 +343,7 @@ export function useRemoteCatalog(
     detailError,
     selectFeed,
     refreshActiveFeed,
-    loadMoreFeed,
+    goToFeedPage,
     searchCatalog,
     openItem,
     backFromDetail,
