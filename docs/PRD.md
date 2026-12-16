@@ -6,13 +6,13 @@
 
 ## YouTube 投屏
 
-悬浮遥控器顶部显示电视上报的播放状态。标题下方显示网关的缓存量和速度。电视可能仍在缓冲，即使网关已经缓存了几分钟的视频。
+悬浮遥控器顶部显示电视上报的播放状态，标题下方展示实际画质、网关缓存量、缓存速度和供给倍率；支持按片源可用档位（1080p / 2K / 4K）手动切换画质并尽量接续播放进度，不做自动降画质或自动切代理。电视可能仍在缓冲，即使网关已经缓存了几分钟的视频。
 
-- 投屏时网关立即向电视发出播放指令。HLS 分片写完即可交付，起播没有最低缓存秒数要求。单片最多等 45 秒，电视也可能自行提前断开。
-- 网关按最后一次请求的分片之后连续可用的分片数估算缓存，每片按 10 秒计算。领先约 18 片后暂停预取。电视可以继续读取已缓存的分片，请求下一个未缓存的分片时恢复预取。
-- 缓存速度显示最近 3 秒网关处理音视频数据的平均速率。HLS 按压缩音视频包的字节数计算，MKV 按写入预取队列的数据量计算。没有新数据时显示 0 B/s。预取暂停时保留速度并说明状态。
+- 投屏时网关立即向电视发出播放指令，并在 HLS 与 MKV 两种模式下提前拉流；换片、跳转或停止时回收旧任务，保留 SponsorBlock 跳过片头与恰饭片段能力。HLS 分片写完即可交付，起播没有最低缓存秒数要求，单片最多等 45 秒（电视也可能自行提前断开）。
+- HLS 目标分片 4 秒，按最后一次请求的分片之后连续可用的分片估算缓存，领先约 180 秒后暂停预取；电视继续读取已缓存分片并在请求下一个未缓存分片时恢复预取。MKV 按实际分辨率限制内存并按需分配。
+- 缓存速度显示最近 3 秒网关处理音视频数据的平均速率（HLS 按压缩音视频包字节数计算，MKV 按写入预取队列数据量计算）；无新数据时显示 0 B/s，短时抖动、预取暂停或读取结束不误报持续低速，暂停时保留速度并说明状态。日志记录解析、投屏、首个可用数据、电视请求与反馈（真实出画仍取决于电视）。
 
-相关实现见[网关分片交付](../apps/gateway/backend/youtube_engine.py)、[音视频包统计](../apps/gateway/backend/youtube_packets.py)和[悬浮遥控器](../apps/extension/src/components/floating/FloatingRemote.tsx)。分片发布和包大小字段见 FFmpeg 的 [HLS](https://ffmpeg.org/ffmpeg-formats.html#hls-2) 和 [framecrc](https://ffmpeg.org/ffmpeg-formats.html#framecrc) 文档。
+相关实现见[YouTube 投屏引擎](../apps/gateway/backend/youtube/engine.py)、[音视频包统计](../apps/gateway/backend/youtube/hls/packets.py)和[悬浮遥控器](../apps/extension/src/components/floating/FloatingRemote.tsx)。分片发布和包大小字段见 FFmpeg 的 [HLS](https://ffmpeg.org/ffmpeg-formats.html#hls-2) 和 [framecrc](https://ffmpeg.org/ffmpeg-formats.html#framecrc) 文档。
 
 ## 局域网网页端链接解析与投屏
 
@@ -25,4 +25,11 @@
 - **网关分级解析与安全边界**：先按链接类型分流（YouTube 走 `/api/youtube/inspect` 与多画质/SponsorBlock 投屏，磁力链接直接提取并支持选集与字幕策略，普通网页由网关按需拉起无头 Chrome 嗅探有效视频流与磁力，过滤 `< 30s` 贴片广告与 `< 1 MB` 小文件）。默认拦截本机与内网管理地址（SSRF 防护，涵盖目录抓取与海报反代的逐跳重定向校验），并在对外快照中脱敏 `Cookie` 请求头、仅在网关私有映射中用于反代。
 - **独立目录持久化登录**：网关使用独立 Chrome 用户目录持久化网站登录态，日常无窗口静默解析；遇需登录站点时按需在网关电脑弹出纯净可见 Chrome 窗口完成扫码或密码登录，关闭后保存会话并同步导出 Cookie 供后续网页与 YouTube 解析复用，不在手机端流化远程桌面。
 
-相关实现见[网页遥控台](../apps/remote/src/RemoteApp.tsx)、[影视目录与双源搜索](../apps/gateway/backend/catalog/service.py)、[网关嗅探调度](../apps/gateway/backend/sniff/manager.py)与[持久化登录管理](../apps/gateway/backend/sniff/providers/auth.py)。
+- **历史记录封面卡片与封面采集**：播放历史记录支持持久化 `poster_url`，并在影视榜单/搜片、YouTube（`yt-dlp` 缩略图）与普通网页（`<video poster>`、`og:image`、`twitter:image`、`image_src`）投屏时自动采集，统一经网关海报代理接口安全加载，断点续播时保留已有封面。网页遥控台统一以封面卡片展示历史记录（手机端首页搜索框下方提供横向「继续观看」卡片条，历史弹窗为双列卡片网格，宽屏右侧边栏为缩略图卡片，无封面条目使用统一占位封面）。
+
+相关实现见[网页遥控台](../apps/remote/src/RemoteApp.tsx)、[历史卡片组件](../apps/remote/src/modules/components/HistoryList.tsx)、[影视目录与双源搜索](../apps/gateway/backend/catalog/service.py)、[网关嗅探调度](../apps/gateway/backend/sniff/manager.py)与[持久化登录管理](../apps/gateway/backend/sniff/providers/auth.py)。
+
+## 生产部署与分发
+
+- **容器化托管（H5 + 网关一体）**：生产环境通过根目录 [Dockerfile](../Dockerfile) 与 [docker-compose.yml](../docker-compose.yml) 将 H5 网页遥控台静态资源与 Python 网关（含 `ffmpeg`、`node` 与 Playwright Chromium）打包为单镜像（默认 `boses/sniffcast:latest`），默认使用 `network_mode: host` 以支持局域网 DLNA SSDP 组播发现，并持久化 `data/` 与 `bin/` 目录。
+- **GitHub Actions CI 与扩展分发**：[CI 工作流](../.github/workflows/ci.yml) 在推送与 PR 时执行仓库全量校验与扩展打包；[发布工作流](../.github/workflows/release.yml) 负责将多架构镜像推送至 Docker Hub（`DOCKERHUB_USERNAME` 默认 `boses` + `DOCKERHUB_TOKEN`），并在打 `v*` 标签或手动指定版本号时将 Chrome 扩展 `.zip` 与 `SHA256SUMS.txt` 上传至 GitHub Release 分发。详见[部署与 CI 说明](../README.md#docker-compose-生产部署)。
