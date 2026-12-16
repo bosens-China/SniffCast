@@ -83,11 +83,11 @@ class TestGatewayContractsAndStaticGuard(unittest.TestCase):
             self.assertEqual(r_range.headers.get("transfermode.dlna.org"), "Streaming")
             self.assertIn("DLNA.ORG_OP=01", r_range.headers.get("contentfeatures.dlna.org", ""))
 
-            # Dev mode redirects / to Vite dev server instead of serving stale static bundle
-            with patch.dict("os.environ", {"SNIFFCAST_DEV_REMOTE_URL": "http://127.0.0.1:5173"}):
-                r_dev = client.get("/", follow_redirects=False)
-                self.assertEqual(r_dev.status_code, 302)
-                self.assertEqual(r_dev.headers.get("location"), "http://127.0.0.1:5173/")
+            # Dev mode serves pure API notice on / instead of stale static HTML or hardcoded Vite port
+            with patch.dict("os.environ", {"SNIFFCAST_DEV_MODE": "1"}):
+                r_dev = client.get("/")
+                self.assertEqual(r_dev.status_code, 200)
+                self.assertEqual(r_dev.json()["mode"], "dev")
 
             # Missing static build -> friendly 503 on / and /manifest.json, 404 on /assets/*
             self.assertEqual(client.get("/").status_code, 503)

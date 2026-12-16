@@ -11,7 +11,7 @@ from typing import Any, Callable
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 
 from backend.api.control import cleanup_other_engines, create_control_router, enrich_status
 from backend.api.gateway import create_gateway_router
@@ -35,8 +35,8 @@ logger = logging.getLogger("sniffcast.main")
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
-def _dev_remote_url() -> str:
-    return os.getenv("SNIFFCAST_DEV_REMOTE_URL", "").strip().rstrip("/")
+def _is_dev_mode() -> bool:
+    return os.getenv("SNIFFCAST_DEV_MODE", "").strip().lower() in ("1", "true", "yes")
 
 
 class ConnectionManager:
@@ -126,11 +126,10 @@ async def lifespan(_app: FastAPI):
     except Exception as exc:
         logger.warning("Magnet engine startup skipped/failed: %r", exc)
     await youtube_engine.start()
-    dev_remote = _dev_remote_url()
-    if dev_remote:
-        logger.info("SniffCast dev ready | API: %s | Remote UI (Vite): %s/", config_manager.config.base_url(), dev_remote)
+    if _is_dev_mode():
+        logger.info("SniffCast dev gateway ready | API: %s (open H5 via Vite terminal URL)", config_manager.config.base_url())
     else:
-        logger.info("SniffCast ready | Remote UI: %s", config_manager.config.base_url())
+        logger.info("SniffCast ready | Gateway: %s", config_manager.config.base_url())
     try:
         yield
     finally:
@@ -220,9 +219,15 @@ def _require_static(filename: str) -> Path:
 
 @app.get("/")
 async def index() -> Response:
-    dev_remote = _dev_remote_url()
-    if dev_remote:
-        return RedirectResponse(url=f"{dev_remote}/", status_code=302)
+    if _is_dev_mode():
+        return JSONResponse(
+            {
+                "mode": "dev",
+                "service": "sniffcast-gateway",
+                "message": "开发模式下后端仅提供 API 与流媒体服务，请使用 Vite 终端输出的实际地址访问前端页面。",
+                "health": "/api/health",
+            }
+        )
     return FileResponse(_require_static("index.html"))
 
 
