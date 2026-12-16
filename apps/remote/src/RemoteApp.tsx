@@ -1,8 +1,9 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   CatalogCard,
   CatalogMagnetItem,
   PlaybackStatus,
+  PowerStatus,
 } from "@sniffcast/shared";
 import { cn } from "@sniffcast/ui/utils";
 import { CatalogDetailPanel } from "@/modules/catalog/CatalogDetailPanel";
@@ -13,6 +14,7 @@ import {
   ContinueWatchingSection,
   HistoryPageSection,
 } from "@/modules/components/HistorySections";
+import { RemoteToast } from "@/modules/components/RemoteToast";
 import { CapabilitiesDialog } from "@/modules/dialogs/CapabilitiesDialog";
 import { DeviceManagementSheet } from "@/modules/dialogs/DeviceManagementSheet";
 import { GatewaySettingsDialog } from "@/modules/dialogs/GatewaySettingsDialog";
@@ -26,13 +28,25 @@ import { MobileBottomNav } from "@/modules/layout/MobileBottomNav";
 import { TopCommandBar } from "@/modules/layout/TopCommandBar";
 import type { RemoteSection } from "@/modules/layout/types";
 import { MobileRemoteDock } from "@/modules/player/MobileRemoteDock";
+import { formatCountdown } from "@/modules/power/helpers";
+import { HostPowerDialog } from "@/modules/power/HostPowerDialog";
+import { PowerCountdownBanner } from "@/modules/power/PowerCountdownBanner";
+import { useHostPower } from "@/modules/power/useHostPower";
 import { hasActivePlayback, isSniffJobActive } from "@/modules/sniff/helpers";
 import { SniffWorkspace } from "@/modules/sniff/SniffWorkspace";
 
 export function RemoteApp() {
   const { themeMode, setTheme } = useRemoteTheme();
   const { toast, showToast } = useRemoteToast();
-  const gateway = useRemoteGateway(showToast);
+  const powerStateHandlerRef = useRef<(next: PowerStatus) => void>(() => {});
+  const handleWsPowerState = useCallback((next: PowerStatus) => {
+    powerStateHandlerRef.current(next);
+  }, []);
+  const gateway = useRemoteGateway(showToast, handleWsPowerState);
+  const power = useHostPower(gateway.wsConnected, showToast);
+  useEffect(() => {
+    powerStateHandlerRef.current = power.applyPowerStatus;
+  }, [power.applyPowerStatus]);
   const catalog = useRemoteCatalog(showToast, gateway.wsConnected);
 
   const [activeSection, setActiveSection] = useState<RemoteSection>("discover");
@@ -132,6 +146,9 @@ export function RemoteApp() {
   const showMobileDock = hasActivePlayback(gateway.status) || hasCastOnce;
   const sniffActive =
     gateway.submittingJob || isSniffJobActive(gateway.activeJob?.status);
+  const powerBadgeText = power.pending
+    ? formatCountdown(power.remainingSeconds)
+    : undefined;
 
   const discoverContent =
     catalog.view === "detail" ? (
@@ -209,6 +226,8 @@ export function RemoteApp() {
         onStatusUpdated={gateway.applyPlaybackStatus}
         onOpenDeviceDrawer={() => setDevicesOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
+        onOpenPower={power.openDialog}
+        powerBadgeText={powerBadgeText}
         onToast={showToast}
       />
 
@@ -230,6 +249,8 @@ export function RemoteApp() {
           onStatusUpdated={gateway.applyPlaybackStatus}
           onOpenDeviceDrawer={() => setDevicesOpen(true)}
           onOpenSettings={() => setSettingsOpen(true)}
+          onOpenPower={power.openDialog}
+          powerPending={Boolean(power.pending)}
           onSearchCatalog={catalog.searchCatalog}
           onStartSniff={handleStartDirectSniff}
           onToast={showToast}
@@ -244,6 +265,15 @@ export function RemoteApp() {
               : "pb-20 md:pb-8"
           )}
         >
+          <PowerCountdownBanner
+            pending={power.pending}
+            remainingSeconds={power.remainingSeconds}
+            executedNotice={power.executedNotice}
+            busy={power.busy}
+            onCancel={power.cancelPower}
+            onOpenDialog={power.openDialog}
+            onDismissNotice={power.dismissExecutedNotice}
+          />
           {activeSection === "discover" ? (
             discoverContent
           ) : activeSection === "sniff" ? (
@@ -315,6 +345,18 @@ export function RemoteApp() {
 
       <CapabilitiesDialog open={capsOpen} onOpenChange={setCapsOpen} />
 
+      <HostPowerDialog
+        open={power.dialogOpen}
+        onOpenChange={power.setDialogOpen}
+        status={power.powerStatus}
+        remainingSeconds={power.remainingSeconds}
+        executedNotice={power.executedNotice}
+        loading={power.loading}
+        busy={power.busy}
+        onSchedule={power.schedulePower}
+        onCancel={power.cancelPower}
+      />
+
       <GatewaySettingsDialog
         open={settingsOpen}
         onOpenChange={setSettingsOpen}
@@ -338,30 +380,7 @@ export function RemoteApp() {
         onToast={showToast}
       />
 
-      {toast ? (
-        <div
-          key={toast.id}
-          role="status"
-          aria-live="polite"
-          className={cn(
-            "pointer-events-none fixed inset-x-0 z-50 flex justify-center px-4",
-            showMobileDock && !remoteOverlayOpen
-              ? "bottom-32 md:bottom-20"
-              : "bottom-16 md:bottom-5"
-          )}
-        >
-          <div
-            className={cn(
-              "max-w-md rounded-full border px-4 py-2 text-center text-xs font-medium shadow-lg backdrop-blur-xs",
-              toast.isError
-                ? "border-destructive/40 bg-card text-destructive"
-                : "border-border bg-card text-foreground"
-            )}
-          >
-            {toast.message}
-          </div>
-        </div>
-      ) : null}
+      <RemoteToast toast={toast} raised={showMobileDock && !remoteOverlayOpen} />
     </div>
   );
 }

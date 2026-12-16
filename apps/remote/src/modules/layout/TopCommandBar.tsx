@@ -13,6 +13,7 @@ import {
   Loader2,
   Monitor,
   Moon,
+  Power,
   Radio,
   Search,
   Settings2,
@@ -47,6 +48,8 @@ interface TopCommandBarProps {
   onStatusUpdated: (status: PlaybackStatus) => void;
   onOpenDeviceDrawer: () => void;
   onOpenSettings: () => void;
+  onOpenPower: () => void;
+  powerPending: boolean;
   onSearchCatalog: (query: string) => Promise<void>;
   onStartSniff: (url: string) => Promise<unknown>;
   onToast: (message: string, isError?: boolean) => void;
@@ -82,6 +85,8 @@ export function TopCommandBar({
   onStatusUpdated,
   onOpenDeviceDrawer,
   onOpenSettings,
+  onOpenPower,
+  powerPending,
   onSearchCatalog,
   onStartSniff,
   onToast,
@@ -198,6 +203,21 @@ export function TopCommandBar({
                 );
               })}
             </nav>
+
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="relative size-8 text-muted-foreground hover:text-foreground"
+              onClick={onOpenPower}
+              title={powerPending ? "电脑电源（定时计划进行中）" : "电脑电源"}
+              aria-label="电脑电源"
+            >
+              <Power className="size-4" />
+              {powerPending ? (
+                <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-amber-500 animate-pulse" />
+              ) : null}
+            </Button>
 
             <Button
               type="button"

@@ -12,6 +12,7 @@ import {
   Loader2,
   Monitor,
   Moon,
+  Power,
   Radio,
   Settings2,
   Sun,
@@ -40,6 +41,8 @@ interface DesktopSidebarProps {
   onStatusUpdated: (status: PlaybackStatus) => void;
   onOpenDeviceDrawer: () => void;
   onOpenSettings: () => void;
+  onOpenPower: () => void;
+  powerBadgeText?: string;
   onToast: (message: string, isError?: boolean) => void;
 }
 
@@ -68,6 +71,8 @@ export function DesktopSidebar({
   onStatusUpdated,
   onOpenDeviceDrawer,
   onOpenSettings,
+  onOpenPower,
+  powerBadgeText,
   onToast,
 }: DesktopSidebarProps) {
   const navItems: Array<{
@@ -165,6 +170,25 @@ export function DesktopSidebar({
           onToast={onToast}
           variant="sidebar"
         />
+
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="h-8 w-full justify-between px-2.5 text-xs text-muted-foreground hover:text-foreground"
+          onClick={onOpenPower}
+        >
+          <span className="inline-flex items-center gap-2">
+            <Power className="size-3.5" />
+            <span>电脑电源</span>
+          </span>
+          {powerBadgeText ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-muted px-1.5 py-0.5 font-mono text-[10px] text-foreground tabular-nums">
+              <span className="size-1.5 rounded-full bg-amber-500 animate-pulse" />
+              {powerBadgeText}
+            </span>
+          ) : null}
+        </Button>
 
         <div className="flex items-center justify-between gap-1.5">
           <Button

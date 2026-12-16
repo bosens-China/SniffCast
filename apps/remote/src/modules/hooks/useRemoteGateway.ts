@@ -5,6 +5,7 @@ import {
   type DlnaDevice,
   type HistoryItem,
   type PlaybackStatus,
+  type PowerStatus,
   type SniffJobSnapshot,
   type TorrServerStatus,
 } from "@sniffcast/shared";
@@ -19,10 +20,12 @@ type WsPayload =
   | { type: "status"; data: PlaybackStatus }
   | { type: "sniff_job"; data: SniffJobSnapshot }
   | { type: "auth_browser"; data: BrowserAuthStatus }
-  | { type: "torrserver_install"; data: TorrServerStatus };
+  | { type: "torrserver_install"; data: TorrServerStatus }
+  | { type: "power_state"; data: PowerStatus };
 
 export function useRemoteGateway(
-  showToast: (message: string, isError?: boolean) => void
+  showToast: (message: string, isError?: boolean) => void,
+  onPowerState?: (status: PowerStatus) => void
 ) {
   const [status, setStatus] = useState<PlaybackStatus | null>(null);
   const [devices, setDevices] = useState<DlnaDevice[]>([]);
@@ -40,6 +43,8 @@ export function useRemoteGateway(
 
   const activeJobIdRef = useRef<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
+  const onPowerStateRef = useRef(onPowerState);
+  useEffect(() => { onPowerStateRef.current = onPowerState; }, [onPowerState]);
 
   const applyPlaybackStatus = useCallback((next: PlaybackStatus) => {
     setStatus(next);
@@ -143,6 +148,8 @@ export function useRemoteGateway(
             setAuthStatus(msg.data);
           } else if (msg.type === "torrserver_install" && msg.data) {
             setTorrserverStatus(msg.data);
+          } else if (msg.type === "power_state" && msg.data) {
+            onPowerStateRef.current?.(msg.data);
           }
         } catch {
           // Ignore malformed WS frames
@@ -353,11 +360,7 @@ export function useRemoteGateway(
   }, [showToast]);
 
   const updateDevicesState = useCallback(
-    (
-      nextDevices: DlnaDevice[],
-      nextSelected: DlnaDevice | null,
-      nextConnected: boolean
-    ) => {
+    (nextDevices: DlnaDevice[], nextSelected: DlnaDevice | null, nextConnected: boolean) => {
       setDevices(nextDevices);
       setSelectedDevice(nextSelected);
       setDevicesConnected(nextConnected);
@@ -366,31 +369,10 @@ export function useRemoteGateway(
   );
 
   return {
-    status,
-    devices,
-    selectedDevice,
-    devicesConnected,
-    history,
-    refreshingHistory,
-    wsConnected,
-    authStatus,
-    torrserverStatus,
-    activeJob,
-    submittingJob,
-    authBusy,
-    applyPlaybackStatus,
-    refreshStatus,
-    loadDevices,
-    loadHistory,
-    refreshAuthStatus,
-    refreshTorrServerStatus,
-    setTorrserverStatus,
-    updateDevicesState,
-    startSniff,
-    cancelSniff,
-    clearActiveJob,
-    openAuthWindow,
-    completeAuth,
-    clearAuth,
+    status, devices, selectedDevice, devicesConnected, history, refreshingHistory,
+    wsConnected, authStatus, torrserverStatus, activeJob, submittingJob, authBusy,
+    applyPlaybackStatus, refreshStatus, loadDevices, loadHistory, refreshAuthStatus,
+    refreshTorrServerStatus, setTorrserverStatus, updateDevicesState,
+    startSniff, cancelSniff, clearActiveJob, openAuthWindow, completeAuth, clearAuth,
   };
 }

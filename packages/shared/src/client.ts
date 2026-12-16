@@ -7,6 +7,7 @@ import type {
   CatalogSearchResponse,
   TorrServerStatus,
 } from "./catalog/types";
+import type { PowerSchedulePayload, PowerStatus } from "./power/types";
 import type {
   BrowserAuthStatus,
   CastDirectPayload,
@@ -379,4 +380,10 @@ export class GatewayClient {
     if (params.poster_url) qs.set("poster_url", params.poster_url);
     return this.request<CatalogDetailResponse>(`/api/catalog/resolve?${qs.toString()}`);
   }
+
+  getPowerStatus() { return this.request<PowerStatus>("/api/power/status"); }
+  scheduleHostPower(payload: PowerSchedulePayload) {
+    return this.post<PowerStatus>("/api/power/schedule", { ...payload });
+  }
+  cancelHostPower() { return this.post<PowerStatus>("/api/power/cancel"); }
 }
