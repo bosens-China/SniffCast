@@ -1,14 +1,13 @@
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import type { BrowserAuthStatus, PlaybackStatus, SniffJobSnapshot } from "@sniffcast/shared";
 import {
   AlertTriangle,
-  ArrowLeft,
+  ArrowUp,
   Globe,
   KeyRound,
   Link2,
   Loader2,
   RefreshCw,
-  Search,
   Square,
   X,
 } from "lucide-react";
@@ -16,7 +15,6 @@ import { Badge } from "@sniffcast/ui/badge";
 import { Button } from "@sniffcast/ui/button";
 import { Card, CardContent } from "@sniffcast/ui/card";
 import { Input } from "@sniffcast/ui/input";
-import { classifySmartInput, normalizeDirectInput } from "@/modules/catalog/helpers";
 import { getSniffInputKindLabel, isSniffJobActive } from "./helpers";
 import { SniffMagnetSection } from "./SniffMagnetSection";
 import { SniffMediaSection } from "./SniffMediaSection";
@@ -25,7 +23,6 @@ import { SniffYouTubeCard } from "./SniffYouTubeCard";
 interface SniffWorkspaceProps {
   job: SniffJobSnapshot | null;
   submitting: boolean;
-  searching: boolean;
   authStatus: BrowserAuthStatus | null;
   authBusy: boolean;
   status: PlaybackStatus | null;
@@ -33,11 +30,10 @@ interface SniffWorkspaceProps {
   torrserverReady?: boolean;
   preferredTitle?: string;
   preferredPoster?: string;
-  discoverySlot?: ReactNode;
-  onSearchCatalog: (query: string) => Promise<void>;
   onStartSniff: (url: string, forceBrowser?: boolean) => Promise<unknown>;
   onCancelSniff: () => Promise<void>;
   onClearJob: () => void;
+  onFocusCommandInput?: () => void;
   onRequireTorrServer?: (label: string, onReady: () => void) => void;
   onOpenAuth: (url?: string) => Promise<void>;
   onCompleteAuth: (retryUrl?: string) => Promise<void>;
@@ -50,7 +46,6 @@ interface SniffWorkspaceProps {
 export function SniffWorkspace({
   job,
   submitting,
-  searching,
   authStatus,
   authBusy,
   status,
@@ -58,11 +53,10 @@ export function SniffWorkspace({
   torrserverReady,
   preferredTitle,
   preferredPoster,
-  discoverySlot,
-  onSearchCatalog,
   onStartSniff,
   onCancelSniff,
   onClearJob,
+  onFocusCommandInput,
   onRequireTorrServer,
   onOpenAuth,
   onCompleteAuth,
@@ -71,138 +65,117 @@ export function SniffWorkspace({
   onOpenRemote,
   onToast,
 }: SniffWorkspaceProps) {
-  const [queryOrUrl, setQueryOrUrl] = useState("");
   const [customTitle, setCustomTitle] = useState("");
   const [showTitleInput, setShowTitleInput] = useState(false);
 
   const running = isSniffJobActive(job?.status);
-  const busy = submitting || running;
-  const intent = classifySmartInput(queryOrUrl);
   const media = job?.media ?? [];
   const magnets = job?.magnets ?? [];
   const hasAnyResource = Boolean(job?.youtube || media.length > 0 || magnets.length > 0);
   const effectiveTitle = customTitle.trim() || preferredTitle || "";
-  const targetUrlForAuth =
-    (intent === "url" ? normalizeDirectInput(queryOrUrl) : "") || job?.url || undefined;
-
-  const handleSubmit = async () => {
-    if (running) {
-      await onCancelSniff();
-      return;
-    }
-    if (intent === "empty") return;
-    if (intent === "url") {
-      await onStartSniff(normalizeDirectInput(queryOrUrl));
-      return;
-    }
-    onClearJob();
-    await onSearchCatalog(queryOrUrl.trim());
-  };
-
-  const actionLabel = submitting
-    ? "提交中..."
-    : running
-      ? "停止解析"
-      : intent === "url"
-        ? "解析资源"
-        : "搜索片源";
+  const targetUrlForAuth = job?.url || undefined;
 
   return (
     <div className="flex flex-col gap-3">
-      <Card className="border-border bg-card shadow-2xs">
-        <CardContent className="space-y-2.5 p-3.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-              {intent === "url" ? (
-                <Link2 className="size-3.5 text-muted-foreground" />
-              ) : (
-                <Search className="size-3.5 text-muted-foreground" />
-              )}
-              <span>搜片或粘贴视频链接</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowTitleInput((prev) => !prev)}
-              className="cursor-pointer text-[11px] text-muted-foreground transition-colors hover:text-foreground"
-            >
-              {showTitleInput ? "收起标题" : "+ 自定义标题"}
-            </button>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <div className="relative min-w-0 flex-1">
-              <Input
-                type="text"
-                value={queryOrUrl}
-                onChange={(e) => setQueryOrUrl(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !busy && !searching) void handleSubmit();
-                }}
-                placeholder="搜电影/剧集，或粘贴网页、YouTube、磁力链接..."
-                className="h-9 pr-8 text-xs sm:text-sm"
-                aria-label="搜片名或粘贴网页视频链接"
-              />
-              {queryOrUrl ? (
-                <button
-                  type="button"
-                  onClick={() => setQueryOrUrl("")}
-                  aria-label="清空输入"
-                  className="absolute top-1/2 right-2 inline-flex size-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
-                >
-                  <X className="size-3.5" />
-                </button>
-              ) : null}
+      {!job ? (
+        <Card className="mx-auto w-full max-w-2xl border-dashed border-border bg-card shadow-2xs">
+          <CardContent className="flex flex-col gap-3 p-5 sm:p-6">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-muted text-foreground">
+                  <Link2 className="size-4" />
+                </div>
+                <div className="space-y-1">
+                  <h2 className="text-sm font-semibold text-foreground">
+                    在顶部命令栏粘贴链接即可开始解析
+                  </h2>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    支持普通视频网页自动嗅探（.m3u8 / .mp4）、YouTube 多画质直投以及磁力链接在线播，粘贴提交后会自动展示可投屏片源。
+                  </p>
+                </div>
+              </div>
             </div>
 
-            <Button
-              type="button"
-              variant={running ? "destructive" : "default"}
-              className="h-9 shrink-0 px-3.5"
-              disabled={submitting || (searching && intent === "search") || (!running && intent === "empty")}
-              onClick={() => void handleSubmit()}
-            >
-              {submitting || (searching && intent === "search") ? (
-                <Loader2 className="size-3.5 animate-spin" />
-              ) : running ? (
-                <Square className="size-3 fill-current" />
-              ) : intent === "url" ? (
-                <Link2 className="size-3.5" />
-              ) : (
-                <Search className="size-3.5" />
-              )}
-              {actionLabel}
-            </Button>
-          </div>
-
-          {showTitleInput ? (
-            <Input
-              type="text"
-              value={customTitle}
-              onChange={(e) => setCustomTitle(e.target.value)}
-              placeholder="自定义投屏标题（可选，默认使用页面/视频标题）"
-              className="h-8 text-xs"
-              aria-label="自定义投屏标题"
-            />
-          ) : null}
-
-          {running && job ? (
-            <div className="space-y-1.5 rounded-xl border border-border bg-muted/50 px-3 py-2">
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="inline-flex min-w-0 items-center gap-1.5 font-medium text-foreground">
-                  <Loader2 className="size-3.5 shrink-0 animate-spin text-foreground" />
-                  <span className="truncate">{job.stage || "正在后台解析页面资源..."}</span>
-                </span>
-                <Badge variant="outline" className="shrink-0 px-1.5 py-0 text-[10px]">
-                  {getSniffInputKindLabel(job.input_kind)}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Badge variant="secondary" className="text-[11px]">
+                  网页视频
+                </Badge>
+                <Badge variant="secondary" className="text-[11px]">
+                  YouTube
+                </Badge>
+                <Badge variant="secondary" className="text-[11px]">
+                  magnet 磁力
                 </Badge>
               </div>
-              <div className="h-1 w-full overflow-hidden rounded-full bg-border">
-                <div className="h-full w-2/3 animate-pulse rounded-full bg-foreground/70" />
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowTitleInput((prev) => !prev)}
+                  className="cursor-pointer text-xs text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  {showTitleInput ? "收起标题" : "+ 自定义标题"}
+                </button>
+                {onFocusCommandInput ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="h-8 gap-1.5 text-xs"
+                    disabled={submitting}
+                    onClick={onFocusCommandInput}
+                  >
+                    <ArrowUp className="size-3.5" />
+                    去顶部粘贴链接
+                  </Button>
+                ) : null}
               </div>
             </div>
-          ) : null}
-        </CardContent>
-      </Card>
+
+            {showTitleInput ? (
+              <Input
+                type="text"
+                value={customTitle}
+                onChange={(e) => setCustomTitle(e.target.value)}
+                placeholder="自定义投屏标题（可选，默认使用页面/视频标题）"
+                className="h-8 text-xs"
+                aria-label="自定义投屏标题"
+              />
+            ) : null}
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {running && job ? (
+        <Card className="border-border bg-muted/40">
+          <CardContent className="space-y-2 p-3.5">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="inline-flex min-w-0 items-center gap-1.5 font-medium text-foreground">
+                <Loader2 className="size-3.5 shrink-0 animate-spin text-foreground" />
+                <span className="truncate">{job.stage || "正在后台解析页面资源..."}</span>
+              </span>
+              <div className="flex shrink-0 items-center gap-2">
+                <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
+                  {getSniffInputKindLabel(job.input_kind)}
+                </Badge>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="destructive"
+                  className="h-7 px-2.5 text-xs"
+                  onClick={() => void onCancelSniff()}
+                >
+                  <Square className="size-3 fill-current" />
+                  停止
+                </Button>
+              </div>
+            </div>
+            <div className="h-1 w-full overflow-hidden rounded-full bg-border">
+              <div className="h-full w-2/3 animate-pulse rounded-full bg-foreground/70" />
+            </div>
+          </CardContent>
+        </Card>
+      ) : null}
 
       {authStatus?.window_open ? (
         <Card className="border-amber-500/40 bg-card">
@@ -285,9 +258,9 @@ export function SniffWorkspace({
           <div className="flex items-center justify-between gap-2 px-0.5 text-xs">
             <div className="flex min-w-0 items-center gap-2">
               {!running ? (
-                <Button type="button" variant="ghost" size="sm" className="h-7 shrink-0 px-2 text-xs" onClick={onClearJob}>
-                  <ArrowLeft className="size-3.5" />
-                  返回挑片
+                <Button type="button" variant="ghost" size="sm" className="h-7 shrink-0 px-2 text-xs text-muted-foreground hover:text-foreground" onClick={onClearJob}>
+                  <X className="size-3.5" />
+                  清除结果
                 </Button>
               ) : null}
               {job.page_title && !job.youtube ? (
@@ -296,10 +269,30 @@ export function SniffWorkspace({
                 </span>
               ) : null}
             </div>
-            <Badge variant="outline" className="shrink-0 px-1.5 py-0 text-[10px]">
-              {getSniffInputKindLabel(job.input_kind)}
-            </Badge>
+            <div className="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowTitleInput((prev) => !prev)}
+                className="cursor-pointer text-[11px] text-muted-foreground transition-colors hover:text-foreground"
+              >
+                {showTitleInput ? "收起标题" : "+ 自定义标题"}
+              </button>
+              <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
+                {getSniffInputKindLabel(job.input_kind)}
+              </Badge>
+            </div>
           </div>
+
+          {showTitleInput ? (
+            <Input
+              type="text"
+              value={customTitle}
+              onChange={(e) => setCustomTitle(e.target.value)}
+              placeholder="自定义投屏标题（可选，默认使用页面/视频标题）"
+              className="h-8 text-xs"
+              aria-label="自定义投屏标题"
+            />
+          ) : null}
 
           {job.youtube ? (
             <SniffYouTubeCard
@@ -367,9 +360,7 @@ export function SniffWorkspace({
             </Card>
           ) : null}
         </div>
-      ) : (
-        discoverySlot ?? null
-      )}
+      ) : null}
     </div>
   );
 }

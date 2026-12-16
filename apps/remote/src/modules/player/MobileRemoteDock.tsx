@@ -94,7 +94,7 @@ export function MobileRemoteDock({
   }
 
   return (
-    <div className="fixed inset-x-3 bottom-3 z-40 mx-auto max-w-2xl sm:inset-x-6 sm:bottom-4">
+    <div className="fixed inset-x-3 bottom-[calc(3.75rem+env(safe-area-inset-bottom))] z-40 mx-auto max-w-2xl md:inset-x-6 md:bottom-4 lg:right-6 lg:left-66 lg:max-w-none">
       <div className="flex items-center gap-2.5 rounded-2xl border border-border bg-card/95 px-3.5 py-2 shadow-xl backdrop-blur-md">
         <button
           type="button"

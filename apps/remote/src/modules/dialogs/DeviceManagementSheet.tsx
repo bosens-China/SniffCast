@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   TEST_CAST_MODES,
   type DlnaDevice,
@@ -17,18 +17,37 @@ import {
 } from "lucide-react";
 import { Badge } from "@sniffcast/ui/badge";
 import { Button } from "@sniffcast/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@sniffcast/ui/dialog";
 import { Input } from "@sniffcast/ui/input";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@sniffcast/ui/sheet";
 import { cn } from "@sniffcast/ui/utils";
 import { remoteApi } from "@/modules/hooks/client";
 
-interface DeviceAndTestDialogProps {
+function useIsMobileViewport(): boolean {
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== "undefined"
+      ? window.matchMedia("(max-width: 767px)").matches
+      : false
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia("(max-width: 767px)");
+    const onChange = (event: MediaQueryListEvent) => setIsMobile(event.matches);
+    setIsMobile(mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  return isMobile;
+}
+
+interface DeviceManagementSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   devices: DlnaDevice[];
@@ -45,7 +64,7 @@ interface DeviceAndTestDialogProps {
   onToast: (message: string, isError?: boolean) => void;
 }
 
-export function DeviceAndTestDialog({
+export function DeviceManagementSheet({
   open,
   onOpenChange,
   devices,
@@ -56,7 +75,8 @@ export function DeviceAndTestDialog({
   onCastSuccess,
   onOpenCapabilities,
   onToast,
-}: DeviceAndTestDialogProps) {
+}: DeviceManagementSheetProps) {
+  const isMobile = useIsMobileViewport();
   const [scanning, setScanning] = useState(false);
   const [selectingLocation, setSelectingLocation] = useState<string | null>(
     null
@@ -74,7 +94,7 @@ export function DeviceAndTestDialog({
       onToast(`发现 ${res.devices.length} 台 DLNA 设备`);
     } catch (err) {
       onToast(
-        `扫描失败: ${err instanceof Error ? err.message : String(err)}`,
+        `扫描失败：${err instanceof Error ? err.message : String(err)}`,
         true
       );
     } finally {
@@ -150,19 +170,19 @@ export function DeviceAndTestDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent side={isMobile ? "bottom" : "right"}>
+        <SheetHeader>
+          <SheetTitle className="flex items-center gap-2">
             <Tv className="size-4 text-primary" />
-            <span>投屏设备与联调测试</span>
-          </DialogTitle>
-          <DialogDescription>
-            扫描或手动添加局域网 DLNA 智能电视，查看解码能力或推送测试视频。
-          </DialogDescription>
-        </DialogHeader>
+            <span>投屏设备管理</span>
+          </SheetTitle>
+          <SheetDescription>
+            扫描或手动配置局域网 DLNA 智能电视，查看解码能力或推送测试视频。
+          </SheetDescription>
+        </SheetHeader>
 
-        <div className="flex flex-col gap-3.5">
+        <div className="flex flex-col gap-4">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-foreground">
               已发现设备 ({devices.length})
@@ -200,10 +220,10 @@ export function DeviceAndTestDialog({
 
           {devices.length === 0 ? (
             <div className="rounded-xl border border-dashed border-border bg-muted/35 px-3 py-5 text-center text-xs text-muted-foreground">
-              未发现 DLNA 投屏设备，请确认智能电视已开机并与电脑处于同一局域网。
+              未发现 DLNA 投屏设备，请确认智能电视已开机并与电脑处于同一局域网，或在下方手动配置。
             </div>
           ) : (
-            <div className="max-h-52 space-y-1.5 overflow-y-auto">
+            <div className="max-h-64 space-y-1.5 overflow-y-auto pr-0.5">
               {devices.map((device) => {
                 const isSelected = selectedDevice?.location === device.location;
                 const isBusy =
@@ -214,7 +234,7 @@ export function DeviceAndTestDialog({
                   <div
                     key={device.location}
                     className={cn(
-                      "flex items-center justify-between gap-2 rounded-xl border px-3 py-2 transition-colors",
+                      "flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 transition-colors",
                       isSelected
                         ? "border-foreground/35 bg-muted/60"
                         : "border-border bg-card hover:bg-muted/35"
@@ -224,7 +244,7 @@ export function DeviceAndTestDialog({
                       type="button"
                       disabled={isBusy}
                       onClick={() => void handleSelect(device)}
-                      className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
+                      className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left"
                     >
                       <span
                         className={cn(
@@ -280,12 +300,12 @@ export function DeviceAndTestDialog({
             </div>
           )}
 
-          <div className="space-y-1.5 border-t border-border pt-3">
+          <div className="space-y-2 border-t border-border pt-3">
             <label
               htmlFor="manualDeviceTarget"
               className="text-xs font-medium text-foreground"
             >
-              手动添加设备 IP / 描述 XML
+              手动配置设备 IP / 描述 XML
             </label>
             <div className="flex items-center gap-2">
               <Input
@@ -308,7 +328,7 @@ export function DeviceAndTestDialog({
                 onClick={() => void handleAddManual()}
               >
                 <Link2 className="size-3.5" />
-                {addingManual ? "添加中..." : "添加"}
+                {addingManual ? "连接中..." : "连接"}
               </Button>
             </div>
           </div>
@@ -336,7 +356,7 @@ export function DeviceAndTestDialog({
             </div>
           </div>
         </div>
-      </DialogContent>
-    </Dialog>
+      </SheetContent>
+    </Sheet>
   );
 }

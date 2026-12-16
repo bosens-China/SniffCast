@@ -235,14 +235,55 @@ export function HistoryList({
     );
   }
 
+  if (layout === "showcase") {
+    return (
+      <div className="flex snap-x snap-mandatory gap-2 overflow-x-auto pb-1 md:grid md:grid-cols-2 md:overflow-visible md:pb-0 xl:grid-cols-4">
+        {visibleItems.map((item) => {
+          const isBusy = busyId === item.id;
+          const label = item.title || item.url;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              disabled={isBusy}
+              onClick={() => void handleResume(item)}
+              title={`续播：${label}`}
+              className="group flex w-[238px] shrink-0 snap-start cursor-pointer items-center gap-2.5 rounded-xl border border-border bg-card p-2 text-left shadow-2xs transition-colors hover:border-foreground/25 md:w-auto md:shrink focus-visible:outline-none"
+            >
+              <HistoryCover item={item} compact />
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <p className="truncate text-xs font-medium text-foreground group-hover:text-primary">
+                  {label}
+                </p>
+                <p className="truncate text-[10px] text-muted-foreground tabular-nums">
+                  {item.position > 0
+                    ? `看到 ${formatDuration(item.position)}${item.duration > 0 ? ` / ${formatDuration(item.duration)}` : ""}`
+                    : "点击继续投屏"}
+                </p>
+                <p className="truncate text-[10px] text-muted-foreground/80">
+                  {formatHistorySourceLabel(item.source_type)}
+                </p>
+              </div>
+              <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-foreground transition-colors group-hover:bg-primary group-hover:text-primary-foreground">
+                {isBusy ? (
+                  <Loader2 className="size-3.5 animate-spin" />
+                ) : (
+                  <Play className="size-3.5 fill-current" />
+                )}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    );
+  }
+
   return (
     <div
       className={cn(
         layout === "strip"
           ? "flex snap-x snap-mandatory gap-2.5 overflow-x-auto pb-1"
-          : layout === "showcase"
-            ? "flex snap-x snap-mandatory gap-3 overflow-x-auto pb-1 md:grid md:grid-cols-3 md:overflow-visible md:pb-0 lg:grid-cols-4 xl:grid-cols-5"
-            : "grid grid-cols-1 gap-2.5 sm:grid-cols-2"
+          : "grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5"
       )}
     >
       {visibleItems.map((item) => {
@@ -253,8 +294,7 @@ export function HistoryList({
             key={item.id}
             className={cn(
               "group relative flex flex-col overflow-hidden rounded-xl border border-border bg-card shadow-2xs transition-colors hover:border-foreground/25",
-              layout === "strip" && "w-[172px] shrink-0 snap-start",
-              layout === "showcase" && "w-[186px] shrink-0 snap-start md:w-auto md:shrink"
+              layout === "strip" && "w-[172px] shrink-0 snap-start"
             )}
           >
             <button
@@ -269,7 +309,7 @@ export function HistoryList({
                 <p
                   className={cn(
                     "text-xs font-medium leading-snug text-foreground group-hover:text-primary",
-                    layout === "strip" || layout === "showcase" ? "line-clamp-1" : "line-clamp-2"
+                    layout === "strip" ? "line-clamp-1" : "line-clamp-2"
                   )}
                 >
                   {label}

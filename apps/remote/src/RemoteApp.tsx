@@ -9,18 +9,24 @@ import { CatalogDetailPanel } from "@/modules/catalog/CatalogDetailPanel";
 import { CatalogPosterWall } from "@/modules/catalog/CatalogPosterWall";
 import { CatalogSearchResults } from "@/modules/catalog/CatalogSearchResults";
 import { useRemoteCatalog } from "@/modules/catalog/useRemoteCatalog";
-import { ContinueWatchingSection } from "@/modules/components/HistorySections";
-import { RemoteHeader } from "@/modules/components/RemoteHeader";
+import {
+  ContinueWatchingSection,
+  HistoryPageSection,
+} from "@/modules/components/HistorySections";
 import { CapabilitiesDialog } from "@/modules/dialogs/CapabilitiesDialog";
-import { DeviceAndTestDialog } from "@/modules/dialogs/DeviceAndTestDialog";
+import { DeviceManagementSheet } from "@/modules/dialogs/DeviceManagementSheet";
 import { GatewaySettingsDialog } from "@/modules/dialogs/GatewaySettingsDialog";
-import { HistoryDialog } from "@/modules/dialogs/HistoryDialog";
 import { TorrServerInstallDialog } from "@/modules/dialogs/TorrServerInstallDialog";
 import { useRemoteGateway } from "@/modules/hooks/useRemoteGateway";
 import { useRemoteTheme } from "@/modules/hooks/useRemoteTheme";
 import { useRemoteToast } from "@/modules/hooks/useRemoteToast";
+import { useTorrServerGate } from "@/modules/hooks/useTorrServerGate";
+import { DesktopSidebar } from "@/modules/layout/DesktopSidebar";
+import { MobileBottomNav } from "@/modules/layout/MobileBottomNav";
+import { TopCommandBar } from "@/modules/layout/TopCommandBar";
+import type { RemoteSection } from "@/modules/layout/types";
 import { MobileRemoteDock } from "@/modules/player/MobileRemoteDock";
-import { hasActivePlayback } from "@/modules/sniff/helpers";
+import { hasActivePlayback, isSniffJobActive } from "@/modules/sniff/helpers";
 import { SniffWorkspace } from "@/modules/sniff/SniffWorkspace";
 
 export function RemoteApp() {
@@ -29,62 +35,22 @@ export function RemoteApp() {
   const gateway = useRemoteGateway(showToast);
   const catalog = useRemoteCatalog(showToast, gateway.wsConnected);
 
+  const [activeSection, setActiveSection] = useState<RemoteSection>("discover");
   const [devicesOpen, setDevicesOpen] = useState(false);
-  const [historyOpen, setHistoryOpen] = useState(false);
   const [capsOpen, setCapsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [torrInstallOpen, setTorrInstallOpen] = useState(false);
-  const [pendingTorrLabel, setPendingTorrLabel] = useState("");
-  const pendingTorrActionRef = useRef<(() => void) | null>(null);
+  const commandInputRef = useRef<HTMLInputElement | null>(null);
   const [remoteOverlayOpen, setRemoteOverlayOpen] = useState(false);
   const [hasCastOnce, setHasCastOnce] = useState(false);
   const [preferredTitle, setPreferredTitle] = useState("");
   const [preferredPoster, setPreferredPoster] = useState("");
 
-  const torrStatus = gateway.torrserverStatus;
-  const torrserverReady =
-    torrStatus !== null
-      ? torrStatus.status === "ready" ||
-        torrStatus.running ||
-        (torrStatus.installed &&
-          torrStatus.status !== "error" &&
-          torrStatus.status !== "installing" &&
-          torrStatus.status !== "starting")
-      : catalog.torrserverAvailable ?? true;
-
-  const ensureTorrServer = useCallback(
-    (label: string, onReady: () => void) => {
-      if (torrserverReady) {
-        onReady();
-        return;
-      }
-      pendingTorrActionRef.current = onReady;
-      setPendingTorrLabel(label);
-      setTorrInstallOpen(true);
-    },
-    [torrserverReady]
-  );
-
-  const { refreshTorrServerStatus } = gateway;
-  const handleTorrServerReady = useCallback(() => {
-    setTorrInstallOpen(false);
-    void refreshTorrServerStatus();
-    const pending = pendingTorrActionRef.current;
-    pendingTorrActionRef.current = null;
-    setPendingTorrLabel("");
-    showToast("TorrServer 已就绪");
-    if (pending) {
-      pending();
-    }
-  }, [refreshTorrServerStatus, showToast]);
-
-  const handleTorrDialogOpenChange = useCallback((next: boolean) => {
-    setTorrInstallOpen(next);
-    if (!next) {
-      pendingTorrActionRef.current = null;
-      setPendingTorrLabel("");
-    }
-  }, []);
+  const torrGate = useTorrServerGate({
+    status: gateway.torrserverStatus,
+    fallbackAvailable: catalog.torrserverAvailable,
+    refreshStatus: gateway.refreshTorrServerStatus,
+    showToast,
+  });
 
   const handleCastSuccess = useCallback(
     (nextStatus: PlaybackStatus) => {
@@ -105,17 +71,20 @@ export function RemoteApp() {
     (card: CatalogCard) => {
       setPreferredTitle(card.title);
       setPreferredPoster(card.poster_url || "");
+      setActiveSection("sniff");
       void gateway.startSniff(card.detail_url);
     },
     [gateway]
   );
 
+  const { ensureReady: ensureTorrServer } = torrGate;
   const handleSelectMagnet = useCallback(
     (magnet: CatalogMagnetItem, title: string, posterUrl?: string) => {
       const label = title || magnet.display_name;
       ensureTorrServer(label, () => {
         setPreferredTitle(label);
         setPreferredPoster(posterUrl || "");
+        setActiveSection("sniff");
         void gateway.startSniff(magnet.uri);
       });
     },
@@ -128,6 +97,7 @@ export function RemoteApp() {
         setPreferredTitle("");
         setPreferredPoster("");
       }
+      setActiveSection("sniff");
       return gateway.startSniff(url, forceBrowser);
     },
     [gateway]
@@ -139,14 +109,31 @@ export function RemoteApp() {
     gateway.clearActiveJob();
   }, [gateway]);
 
+  const handleSelectSection = useCallback(
+    (section: RemoteSection) => {
+      if (section === "discover" && activeSection === "discover") {
+        catalog.backToFeed();
+      }
+      setActiveSection(section);
+    },
+    [activeSection, catalog]
+  );
+
+  const handleFocusCommandInput = useCallback(() => {
+    commandInputRef.current?.focus();
+    commandInputRef.current?.select();
+  }, []);
+
   const handleSettingsSaved = useCallback(() => {
     void gateway.refreshStatus();
     catalog.refreshAfterConfigSave();
   }, [gateway, catalog]);
 
   const showMobileDock = hasActivePlayback(gateway.status) || hasCastOnce;
+  const sniffActive =
+    gateway.submittingJob || isSniffJobActive(gateway.activeJob?.status);
 
-  const discoverySlot =
+  const discoverContent =
     catalog.view === "detail" ? (
       <CatalogDetailPanel
         key={catalog.detailSeed?.id ?? "detail"}
@@ -154,17 +141,13 @@ export function RemoteApp() {
         loading={catalog.detailLoading}
         detail={catalog.detailResult}
         error={catalog.detailError}
-        torrserverReady={torrserverReady}
+        torrserverReady={torrGate.ready}
         canReturnToSearch={catalog.previousView === "search"}
         onBack={catalog.backFromDetail}
         onBackToFeed={catalog.backToFeed}
         onSniffOnline={handleSniffOnline}
         onSelectMagnet={handleSelectMagnet}
-        onInstallTorrServer={() => {
-          pendingTorrActionRef.current = null;
-          setPendingTorrLabel("");
-          setTorrInstallOpen(true);
-        }}
+        onInstallTorrServer={torrGate.openManualInstall}
         onOpenSettings={() => setSettingsOpen(true)}
       />
     ) : catalog.view === "search" ? (
@@ -173,7 +156,7 @@ export function RemoteApp() {
         loading={catalog.searchLoading}
         result={catalog.searchResult}
         error={catalog.searchError}
-        torrserverReady={torrserverReady}
+        torrserverReady={torrGate.ready}
         onBackToFeed={catalog.backToFeed}
         onSelectItem={(card) => void catalog.openItem(card)}
         onQuickPlayOnline={handleSniffOnline}
@@ -181,78 +164,129 @@ export function RemoteApp() {
       />
     ) : (
       <div className="flex flex-col gap-5">
-        <ContinueWatchingSection
-          items={gateway.history}
-          refreshing={gateway.refreshingHistory}
-          onRefresh={() => void gateway.loadHistory()}
-          onOpenAll={() => setHistoryOpen(true)}
-          onResumed={handleCastSuccess}
-          onToast={showToast}
+        <CatalogPosterWall
+          activeFeed={catalog.activeFeed}
+          items={catalog.activeBucket.items}
+          page={catalog.activeBucket.page}
+          totalPages={catalog.activeBucket.totalPages}
+          hasMore={catalog.activeBucket.hasMore}
+          loading={catalog.activeBucket.loading}
+          error={catalog.activeBucket.error}
+          onSelectFeed={catalog.selectFeed}
+          onRefresh={catalog.refreshActiveFeed}
+          onGoToPage={catalog.goToFeedPage}
+          onSelectItem={(card) => void catalog.openItem(card)}
+          onOpenSettings={() => setSettingsOpen(true)}
         />
 
-        <CatalogPosterWall
-        activeFeed={catalog.activeFeed}
-        items={catalog.activeBucket.items}
-        hasMore={catalog.activeBucket.hasMore}
-        loading={catalog.activeBucket.loading}
-        loadingMore={catalog.activeBucket.loadingMore}
-        error={catalog.activeBucket.error}
-        onSelectFeed={catalog.selectFeed}
-        onRefresh={catalog.refreshActiveFeed}
-        onLoadMore={catalog.loadMoreFeed}
-        onSelectItem={(card) => void catalog.openItem(card)}
-        onOpenSettings={() => setSettingsOpen(true)}
-        />
+        {gateway.history.length > 0 ? (
+          <ContinueWatchingSection
+            items={gateway.history}
+            refreshing={gateway.refreshingHistory}
+            onRefresh={() => void gateway.loadHistory()}
+            onOpenAll={() => setActiveSection("history")}
+            onResumed={handleCastSuccess}
+            onToast={showToast}
+          />
+        ) : null}
       </div>
     );
 
   return (
-    <div className="min-h-dvh bg-background text-foreground">
-      <div
-        className={cn(
-          "mx-auto flex w-full max-w-screen-2xl flex-col gap-4 px-3 py-3 sm:px-6 sm:py-5",
-          showMobileDock && !remoteOverlayOpen && "pb-24"
-        )}
-      >
-        <RemoteHeader
-          selectedDevice={gateway.selectedDevice}
-          connected={gateway.devicesConnected}
+    <div className="flex min-h-dvh bg-background text-foreground">
+      <DesktopSidebar
+        activeSection={activeSection}
+        onSelectSection={handleSelectSection}
+        wsConnected={gateway.wsConnected}
+        sniffActive={sniffActive}
+        historyCount={gateway.history.length}
+        selectedDevice={gateway.selectedDevice}
+        devicesConnected={gateway.devicesConnected}
+        authStatus={gateway.authStatus}
+        themeMode={themeMode}
+        onChangeTheme={setTheme}
+        onDevicesUpdated={gateway.updateDevicesState}
+        onStatusUpdated={gateway.applyPlaybackStatus}
+        onOpenDeviceDrawer={() => setDevicesOpen(true)}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onToast={showToast}
+      />
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <TopCommandBar
+          activeSection={activeSection}
+          onSelectSection={handleSelectSection}
           wsConnected={gateway.wsConnected}
+          sniffActive={sniffActive}
+          historyCount={gateway.history.length}
+          submitting={gateway.submittingJob}
+          searching={catalog.searchLoading}
+          selectedDevice={gateway.selectedDevice}
+          devicesConnected={gateway.devicesConnected}
           authStatus={gateway.authStatus}
           themeMode={themeMode}
           onChangeTheme={setTheme}
-          onOpenDevices={() => setDevicesOpen(true)}
-          onOpenHistory={() => setHistoryOpen(true)}
+          onDevicesUpdated={gateway.updateDevicesState}
+          onStatusUpdated={gateway.applyPlaybackStatus}
+          onOpenDeviceDrawer={() => setDevicesOpen(true)}
           onOpenSettings={() => setSettingsOpen(true)}
+          onSearchCatalog={catalog.searchCatalog}
+          onStartSniff={handleStartDirectSniff}
+          onToast={showToast}
+          inputRef={commandInputRef}
         />
 
-        <main className="min-w-0">
-          <SniffWorkspace
-            job={gateway.activeJob}
-            submitting={gateway.submittingJob}
-            searching={catalog.searchLoading}
-            authStatus={gateway.authStatus}
-            authBusy={gateway.authBusy}
-            status={gateway.status}
-            hasSelectedDevice={Boolean(gateway.selectedDevice)}
-            torrserverReady={torrserverReady}
-            preferredTitle={preferredTitle}
-            preferredPoster={preferredPoster}
-            discoverySlot={discoverySlot}
-            onSearchCatalog={catalog.searchCatalog}
-            onStartSniff={handleStartDirectSniff}
-            onCancelSniff={gateway.cancelSniff}
-            onClearJob={handleClearJob}
-            onRequireTorrServer={ensureTorrServer}
-            onOpenAuth={gateway.openAuthWindow}
-            onCompleteAuth={gateway.completeAuth}
-            onRequireDevice={handleRequireDevice}
-            onCastSuccess={handleCastSuccess}
-            onOpenRemote={() => setRemoteOverlayOpen(true)}
-            onToast={showToast}
-          />
+        <main
+          className={cn(
+            "min-w-0 flex-1 px-3 py-4 sm:px-5 lg:px-6 lg:py-5",
+            showMobileDock && !remoteOverlayOpen
+              ? "pb-32 md:pb-24"
+              : "pb-20 md:pb-8"
+          )}
+        >
+          {activeSection === "discover" ? (
+            discoverContent
+          ) : activeSection === "sniff" ? (
+            <SniffWorkspace
+              job={gateway.activeJob}
+              submitting={gateway.submittingJob}
+              authStatus={gateway.authStatus}
+              authBusy={gateway.authBusy}
+              status={gateway.status}
+              hasSelectedDevice={Boolean(gateway.selectedDevice)}
+              torrserverReady={torrGate.ready}
+              preferredTitle={preferredTitle}
+              preferredPoster={preferredPoster}
+              onStartSniff={handleStartDirectSniff}
+              onCancelSniff={gateway.cancelSniff}
+              onClearJob={handleClearJob}
+              onFocusCommandInput={handleFocusCommandInput}
+              onRequireTorrServer={ensureTorrServer}
+              onOpenAuth={gateway.openAuthWindow}
+              onCompleteAuth={gateway.completeAuth}
+              onRequireDevice={handleRequireDevice}
+              onCastSuccess={handleCastSuccess}
+              onOpenRemote={() => setRemoteOverlayOpen(true)}
+              onToast={showToast}
+            />
+          ) : (
+            <HistoryPageSection
+              items={gateway.history}
+              refreshing={gateway.refreshingHistory}
+              onRefresh={() => void gateway.loadHistory()}
+              onResumed={handleCastSuccess}
+              onToast={showToast}
+            />
+          )}
         </main>
       </div>
+
+      <MobileBottomNav
+        activeSection={activeSection}
+        onSelectSection={handleSelectSection}
+        sniffActive={sniffActive}
+        historyCount={gateway.history.length}
+      />
 
       <MobileRemoteDock
         visible={showMobileDock}
@@ -266,7 +300,7 @@ export function RemoteApp() {
         onToast={showToast}
       />
 
-      <DeviceAndTestDialog
+      <DeviceManagementSheet
         open={devicesOpen}
         onOpenChange={setDevicesOpen}
         devices={gateway.devices}
@@ -276,16 +310,6 @@ export function RemoteApp() {
         onStatusUpdated={gateway.applyPlaybackStatus}
         onCastSuccess={handleCastSuccess}
         onOpenCapabilities={() => setCapsOpen(true)}
-        onToast={showToast}
-      />
-
-      <HistoryDialog
-        open={historyOpen}
-        onOpenChange={setHistoryOpen}
-        items={gateway.history}
-        refreshing={gateway.refreshingHistory}
-        onRefresh={() => void gateway.loadHistory()}
-        onResumed={handleCastSuccess}
         onToast={showToast}
       />
 
@@ -305,12 +329,12 @@ export function RemoteApp() {
       />
 
       <TorrServerInstallDialog
-        open={torrInstallOpen}
-        onOpenChange={handleTorrDialogOpenChange}
+        open={torrGate.open}
+        onOpenChange={torrGate.handleOpenChange}
         status={gateway.torrserverStatus}
-        pendingLabel={pendingTorrLabel}
+        pendingLabel={torrGate.pendingLabel}
         onStatusChange={gateway.setTorrserverStatus}
-        onReady={handleTorrServerReady}
+        onReady={torrGate.handleReady}
         onToast={showToast}
       />
 
@@ -322,8 +346,8 @@ export function RemoteApp() {
           className={cn(
             "pointer-events-none fixed inset-x-0 z-50 flex justify-center px-4",
             showMobileDock && !remoteOverlayOpen
-              ? "bottom-20"
-              : "bottom-5"
+              ? "bottom-32 md:bottom-20"
+              : "bottom-16 md:bottom-5"
           )}
         >
           <div
