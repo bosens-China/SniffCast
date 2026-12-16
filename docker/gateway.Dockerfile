@@ -1,31 +1,5 @@
 # syntax=docker/dockerfile:1.7
 
-FROM --platform=$BUILDPLATFORM node:24-slim AS web-builder
-
-ENV PNPM_HOME="/pnpm"
-ENV PATH="$PNPM_HOME:$PATH"
-
-WORKDIR /src
-
-RUN corepack enable
-
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
-COPY packages/shared/package.json packages/shared/package.json
-COPY packages/ui/package.json packages/ui/package.json
-COPY apps/extension/package.json apps/extension/package.json
-COPY apps/gateway/package.json apps/gateway/package.json
-COPY apps/remote/package.json apps/remote/package.json
-
-RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
-    pnpm install --frozen-lockfile --filter @sniffcast/remote... --ignore-scripts
-
-COPY packages/shared packages/shared
-COPY packages/ui packages/ui
-COPY apps/remote apps/remote
-
-RUN pnpm run build:remote
-
-
 FROM node:24-slim AS node-runtime
 
 
@@ -59,7 +33,6 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 
 COPY apps/gateway/backend ./backend
 COPY apps/gateway/scripts ./scripts
-COPY --from=web-builder /src/apps/gateway/backend/static ./backend/static
 
 RUN mkdir -p /app/apps/gateway/data /app/apps/gateway/bin
 
