@@ -21,6 +21,8 @@ from backend.dlna.controller import dlna_controller
 from backend.magnet.engine import magnet_engine
 from backend.magnet.installer import torrserver_installer
 from backend.magnet.routes import router as magnet_router
+from backend.power.routes import router as power_router
+from backend.power.service import host_power_service
 from backend.proxy.manager import proxy_manager
 from backend.proxy.routes import router as proxy_router
 from backend.sniff.manager import sniff_manager
@@ -120,6 +122,7 @@ async def lifespan(_app: FastAPI):
     dlna_controller.set_before_cast_hook(_cleanup_other_engines)
     sniff_manager.set_event_broadcaster(ws_manager.broadcast_event)
     torrserver_installer.set_event_broadcaster(ws_manager.broadcast_event)
+    host_power_service.set_event_broadcaster(ws_manager.broadcast_event)
     await dlna_controller.start()
     try:
         await magnet_engine.start()
@@ -133,12 +136,14 @@ async def lifespan(_app: FastAPI):
     try:
         yield
     finally:
+        host_power_service.set_event_broadcaster(None)
         torrserver_installer.set_event_broadcaster(None)
         sniff_manager.set_event_broadcaster(None)
         dlna_controller.set_before_cast_hook(None)
         dlna_controller.set_status_enricher(None)
         dlna_controller.remove_listener(ws_manager.broadcast_status)
         for name, stopper in (
+            ("host_power_service", host_power_service.aclose),
             ("sniff_manager", sniff_manager.aclose),
             ("youtube_engine", youtube_engine.stop),
             ("magnet_engine", magnet_engine.stop),
@@ -181,6 +186,7 @@ app.include_router(magnet_router)
 app.include_router(youtube_router)
 app.include_router(sniff_router)
 app.include_router(catalog_router)
+app.include_router(power_router)
 
 
 @app.websocket("/ws")
