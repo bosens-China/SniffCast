@@ -29,10 +29,11 @@
 - **双源聚合与优先展示**：关键词搜索与点选海报后，网关并行检索内置的 `4k影视` 与 `磁力熊` 站点，按“4k影视在线秒播优先、磁力熊高清磁力托底”同时展示，单站异常时自动降级并提示在网关设置中随时更换站点域名；仅点选 4k影视播放时才按需触发无头 Chrome 嗅探 `.m3u8`。TorrServer 默认不预装，用户点击磁力资源时若未安装，弹出初始化安装界面并按当前网关系统（macOS / Windows / Linux）自动下载、校验、启动并展示实时进度，就绪后自动继续播放。YouTube 继续通过粘贴链接直投，不混入电影关键词搜索。
 - **网关分级解析与安全边界**：先按链接类型分流（YouTube 走 `/api/youtube/inspect` 与多画质/SponsorBlock 投屏，磁力链接直接提取并支持选集与字幕策略，普通网页由网关按需拉起无头 Chrome 嗅探有效视频流与磁力，过滤 `< 30s` 贴片广告与 `< 1 MB` 小文件）。默认拦截本机与内网管理地址（SSRF 防护，涵盖目录抓取与海报反代的逐跳重定向校验），并在对外快照中脱敏 `Cookie` 请求头、仅在网关私有映射中用于反代。
 - **独立目录持久化登录**：网关使用独立 Chrome 用户目录持久化网站登录态，日常无窗口静默解析；遇需登录站点时按需在网关电脑弹出纯净可见 Chrome 窗口完成扫码或密码登录，关闭后保存会话并同步导出 Cookie 供后续网页与 YouTube 解析复用，不在手机端流化远程桌面。
+- **网关电脑远程电源控制**：网页遥控台顶部与侧边栏提供「电脑电源」入口，支持远程让运行网关的电脑定时**休眠**（macOS 自动映射为低功耗安全**睡眠**）或**关机**。后端统一维护可取消的内存倒计时（默认 30 秒，支持 30 秒 / 15 / 30 / 60 / 90 分钟）并通过 WebSocket 同步多端状态，前端强制二次确认并在顶部展示带实时倒计时与一键取消的横幅；同时按 Windows / macOS / Linux 自动适配系统命令，在 Docker 容器或通过 `SNIFFCAST_DISABLE_HOST_POWER=1` 禁用时明确提示不可用。
 
 - **历史记录封面卡片与封面采集**：播放历史记录支持持久化 `poster_url`，并在影视榜单/搜片、YouTube（`yt-dlp` 缩略图）与普通网页（`<video poster>`、`og:image`、`twitter:image`、`image_src`）投屏时自动采集，统一经网关海报代理接口安全加载，断点续播时保留已有封面。网页遥控台统一以封面卡片展示历史记录（首页搜索框下方全端展示「继续观看」封面卡片区，手机横向滑动、宽屏 3~5 列铺开，历史弹窗为双列卡片网格，无封面条目使用统一占位封面）。
 
-相关实现见[网页遥控台](../apps/remote/src/RemoteApp.tsx)、[历史卡片组件](../apps/remote/src/modules/components/HistoryList.tsx)、[影视目录与双源搜索](../apps/gateway/backend/catalog/service.py)、[网关嗅探调度](../apps/gateway/backend/sniff/manager.py)与[持久化登录管理](../apps/gateway/backend/sniff/providers/auth.py)。
+相关实现见[网页遥控台](../apps/remote/src/RemoteApp.tsx)、[电脑电源控制弹窗](../apps/remote/src/modules/power/HostPowerDialog.tsx)、[宿主机电源调度服务](../apps/gateway/backend/power/service.py)、[历史卡片组件](../apps/remote/src/modules/components/HistoryList.tsx)、[影视目录与双源搜索](../apps/gateway/backend/catalog/service.py)、[网关嗅探调度](../apps/gateway/backend/sniff/manager.py)与[持久化登录管理](../apps/gateway/backend/sniff/providers/auth.py)。
 
 ## 生产部署与分发
 
