@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 
-FROM node:24-slim AS web-builder
+FROM --platform=$BUILDPLATFORM node:24-slim AS web-builder
 
 ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PATH"
@@ -26,10 +26,13 @@ COPY apps/remote apps/remote
 RUN pnpm run build:remote
 
 
+FROM node:24-slim AS node-runtime
+
+
 FROM python:3.13-slim-bookworm AS runtime
 
 COPY --from=ghcr.io/astral-sh/uv:0.7.12 /uv /uvx /usr/local/bin/
-COPY --from=web-builder /usr/local/bin/node /usr/local/bin/node
+COPY --from=node-runtime /usr/local/bin/node /usr/local/bin/node
 
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \

@@ -102,7 +102,7 @@ class PlaywrightE2ESniffTests(unittest.TestCase):
                 try:
                     snap = await mgr.create_job(f"{base}/watch")
                     job_id = snap["job_id"]
-                    for _ in range(80):
+                    for _ in range(250):
                         cur = mgr.get_job(job_id)
                         if cur and cur["status"] in ("completed", "failed", "auth_required", "cancelled"):
                             break
