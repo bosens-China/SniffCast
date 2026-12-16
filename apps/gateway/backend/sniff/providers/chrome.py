@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import time
 from pathlib import Path
 from typing import Any, Awaitable, Callable
@@ -30,7 +31,17 @@ _CHROME_HEADLESS_ARGS = [
     "--mute-audio",
     "--no-first-run",
     "--no-default-browser-check",
+    "--disable-dev-shm-usage",
 ]
+
+
+def _headless_launch_args() -> list[str]:
+    args = list(_CHROME_HEADLESS_ARGS)
+    no_sandbox_env = os.getenv("SNIFFCAST_CHROME_NO_SANDBOX", "").strip().lower() in ("1", "true", "yes")
+    is_root = hasattr(os, "geteuid") and os.geteuid() == 0
+    if no_sandbox_env or is_root:
+        args.extend(["--no-sandbox", "--disable-setuid-sandbox"])
+    return args
 
 OnProgressFn = Callable[[str], Awaitable[None]]
 OnMediaFn = Callable[[dict[str, Any], dict[str, str], str | None], Awaitable[None]]
@@ -92,19 +103,20 @@ class PlaywrightChromeProvider:
             self.profile_dir.mkdir(parents=True, exist_ok=True)
             pw = await async_playwright().start()
             try:
+                launch_args = _headless_launch_args()
                 try:
                     ctx = await pw.chromium.launch_persistent_context(
                         user_data_dir=str(self.profile_dir),
                         channel="chrome",
                         headless=True,
-                        args=_CHROME_HEADLESS_ARGS,
+                        args=launch_args,
                     )
                 except Exception as chrome_exc:
                     logger.info("System Chrome unavailable (%s); falling back to Playwright Chromium", chrome_exc)
                     ctx = await pw.chromium.launch_persistent_context(
                         user_data_dir=str(self.profile_dir),
                         headless=True,
-                        args=_CHROME_HEADLESS_ARGS,
+                        args=launch_args,
                     )
             except Exception:
                 try:

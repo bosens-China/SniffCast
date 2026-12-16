@@ -1,0 +1,29 @@
+services:
+  sniffcast:
+    image: ${SNIFFCAST_IMAGE:-boses/sniffcast:latest}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: sniffcast
+    restart: unless-stopped
+    # Linux 宿主机推荐使用 host 网络，DLNA SSDP 局域网组播发现与物理 IP 识别可开箱即用。
+    # 若在 macOS / Windows Docker Desktop 运行，可注释 network_mode 并改为 ports 映射，同时在 .env 指定 SNIFFCAST_LAN_IP。
+    network_mode: host
+    # ports:
+    #   - "8000:8000"
+    #   - "8090:8090"
+    shm_size: "512mb"
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      SNIFFCAST_LAN_IP: ${SNIFFCAST_LAN_IP:-}
+      HTTP_PROXY: ${HTTP_PROXY:-}
+      HTTPS_PROXY: ${HTTPS_PROXY:-}
+      NO_PROXY: ${NO_PROXY:-localhost,127.0.0.1,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12}
+    volumes:
+      - ./data:/app/apps/gateway/data
+      - ./bin:/app/apps/gateway/bin
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
