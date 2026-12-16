@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "setup": "uv sync",
-    "dev": "uv run uvicorn backend.main:app --host 0.0.0.0 --port 8000 --reload",
+    "dev": "uv run python scripts/dev_server.py",
     "start": "uv run uvicorn backend.main:app --host 0.0.0.0 --port 8000",
     "lint": "uv run ruff check backend tests scripts",
     "typecheck": "uv run mypy backend scripts",

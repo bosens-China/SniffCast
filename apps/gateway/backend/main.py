@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Callable
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse, RedirectResponse, Response
 
 from backend.api.control import cleanup_other_engines, create_control_router, enrich_status
 from backend.api.gateway import create_gateway_router
@@ -33,6 +33,10 @@ __all__ = ["app"]
 LOG_FILE = configure_gateway_logging()
 logger = logging.getLogger("sniffcast.main")
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+
+def _dev_remote_url() -> str:
+    return os.getenv("SNIFFCAST_DEV_REMOTE_URL", "").strip().rstrip("/")
 
 
 class ConnectionManager:
@@ -122,7 +126,11 @@ async def lifespan(_app: FastAPI):
     except Exception as exc:
         logger.warning("Magnet engine startup skipped/failed: %r", exc)
     await youtube_engine.start()
-    logger.info("SniffCast ready | Remote UI: %s", config_manager.config.base_url())
+    dev_remote = _dev_remote_url()
+    if dev_remote:
+        logger.info("SniffCast dev ready | API: %s | Remote UI (Vite): %s/", config_manager.config.base_url(), dev_remote)
+    else:
+        logger.info("SniffCast ready | Remote UI: %s", config_manager.config.base_url())
     try:
         yield
     finally:
@@ -200,10 +208,6 @@ async def websocket_endpoint(ws: WebSocket) -> None:
         ws_manager.disconnect(ws)
 
 
-if STATIC_DIR.exists():
-    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
-
-
 def _require_static(filename: str) -> Path:
     target = STATIC_DIR / filename
     if not target.is_file():
@@ -215,10 +219,27 @@ def _require_static(filename: str) -> Path:
 
 
 @app.get("/")
-async def index() -> FileResponse:
+async def index() -> Response:
+    dev_remote = _dev_remote_url()
+    if dev_remote:
+        return RedirectResponse(url=f"{dev_remote}/", status_code=302)
     return FileResponse(_require_static("index.html"))
 
 
 @app.get("/manifest.json")
 async def pwa_manifest() -> FileResponse:
     return FileResponse(_require_static("manifest.json"), media_type="application/manifest+json")
+
+
+@app.get("/icon.svg")
+async def pwa_icon() -> FileResponse:
+    return FileResponse(_require_static("icon.svg"), media_type="image/svg+xml")
+
+
+@app.get("/assets/{asset_path:path}")
+async def static_asset(asset_path: str) -> FileResponse:
+    assets_root = (STATIC_DIR / "assets").resolve()
+    target = (assets_root / asset_path).resolve()
+    if not target.is_relative_to(assets_root) or not target.is_file():
+        raise HTTPException(status_code=404, detail="静态资源不存在")
+    return FileResponse(target)
