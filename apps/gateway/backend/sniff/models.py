@@ -223,6 +223,7 @@ class CastSniffMediaRequest(BaseModel):
     media_id: str = Field(..., min_length=1)
     variant_url: str | None = Field(default=None)
     title: str = Field(default="")
+    poster_url: str | None = Field(default=None)
     device_target: str | None = Field(default=None)
 
 

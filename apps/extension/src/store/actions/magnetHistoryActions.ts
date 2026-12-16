@@ -95,6 +95,7 @@ export function createMagnetHistoryActions(
           url: item.url,
           title: item.title,
           subtitle_url: item.subtitle_url,
+          poster_url: item.poster_url ?? null,
           source_type: item.source_type,
           start_position: item.position,
         },

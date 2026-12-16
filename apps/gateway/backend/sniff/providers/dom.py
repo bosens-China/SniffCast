@@ -84,6 +84,27 @@ FRAME_COLLECT_JS = """() => {
     if (v.poster && !posterUrl) posterUrl = v.poster;
   }
 
+  if (!posterUrl) {
+    try {
+      const coverSelectors = [
+        'meta[property="og:image:secure_url" i]',
+        'meta[property="og:image" i]',
+        'meta[name="twitter:image" i]',
+        'meta[name="twitter:image:src" i]',
+        'meta[itemprop="thumbnailUrl" i]',
+        'link[rel="image_src" i]',
+      ];
+      for (const sel of coverSelectors) {
+        const el = document.querySelector(sel);
+        const raw = (el && (el.getAttribute('content') || el.getAttribute('href')) || '').trim();
+        if (raw && !raw.startsWith('data:') && !raw.startsWith('blob:')) {
+          posterUrl = raw;
+          break;
+        }
+      }
+    } catch (_) {}
+  }
+
   const perfUrls = [];
   try {
     for (const entry of performance.getEntriesByType('resource')) {

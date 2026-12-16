@@ -96,6 +96,7 @@ class YouTubeEngine(YouTubeControlMixin, YouTubeHlsMixin, YouTubeMuxMixin):
         url: str,
         *,
         title: str = "",
+        poster_url: str | None = None,
         quality: YouTubeQuality = "4k",
         sponsorblock: bool = True,
         cookies_txt: str | None = None,
@@ -187,6 +188,7 @@ class YouTubeEngine(YouTubeControlMixin, YouTubeHlsMixin, YouTubeMuxMixin):
             video_id=info.video_id,
             title=resolved_title,
             quality=quality,
+            thumbnail=(info.thumbnail or (poster_url or "").strip()),
             duration=info.duration,
             video_url=info.streams.video_url,
             audio_url=info.streams.audio_url,
@@ -224,6 +226,7 @@ class YouTubeEngine(YouTubeControlMixin, YouTubeHlsMixin, YouTubeMuxMixin):
         cast_kwargs: dict[str, Any] = {
             "title": session.title,
             "mime_type": session.mime_type,
+            "poster_url": session.thumbnail or None,
             "source_type": "youtube",
             "virtual_offset": 0.0 if use_hls else session.start_sec,
             "virtual_duration": session.duration if session.duration > 0 else None,

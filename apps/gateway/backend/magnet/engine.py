@@ -138,6 +138,7 @@ class MagnetEngine(TorrServerMixin, MagnetMuxMixin):
         file_index: int | None = None,
         subtitle_mode: SubtitleMode = "auto",
         subtitle_track_id: str | None = None,
+        poster_url: str | None = None,
         device_target: str | None = None,
     ) -> dict[str, Any]:
         """Resolve magnet file & subtitles, apply 3-tier subtitle strategy, and cast to DLNA TV."""
@@ -265,6 +266,7 @@ class MagnetEngine(TorrServerMixin, MagnetMuxMixin):
                 "title": resolved_title,
                 "mime_type": cast_mime,
                 "subtitle_url": dlna_subtitle_url,
+                "poster_url": poster_url,
                 "source_type": "magnet",
                 "extra": {
                     "info_hash": meta.info_hash,

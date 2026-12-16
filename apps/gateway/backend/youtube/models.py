@@ -210,6 +210,7 @@ class YouTubeStreamSession:
     video_codec: str
     audio_codec: str
     resolution: str
+    thumbnail: str = ""
     container: str = "matroska"
     mime_type: str = "video/x-matroska"
     mode: Literal["hls", "mkv"] = "mkv"
@@ -262,6 +263,7 @@ class _CachedVideoInfo:
 class CastYouTubeRequest(BaseModel):
     url: str = Field(..., min_length=4)
     title: str | None = Field(default="")
+    poster_url: str | None = Field(default=None)
     quality: YouTubeQuality = Field(default="4k")
     sponsorblock: bool = Field(default=True)
     cookies_txt: str | None = Field(default=None)

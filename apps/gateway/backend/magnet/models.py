@@ -24,6 +24,7 @@ class CastMagnetRequest(BaseModel):
     file_index: int | None = Field(default=None, ge=0)
     subtitle_mode: SubtitleMode = Field(default="auto")
     subtitle_track_id: str | None = Field(default=None)
+    poster_url: str | None = Field(default=None)
     device_target: str | None = Field(default=None)
 
 

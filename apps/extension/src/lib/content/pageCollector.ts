@@ -256,6 +256,26 @@ export function collectPageContext() {
     }
   }
 
+  if (!posterUrl) {
+    const coverSelectors = [
+      'meta[property="og:image:secure_url" i]',
+      'meta[property="og:image" i]',
+      'meta[name="twitter:image" i]',
+      'meta[name="twitter:image:src" i]',
+      'meta[itemprop="thumbnailUrl" i]',
+      'link[rel="image_src" i]',
+    ];
+    for (const sel of coverSelectors) {
+      const el = document.querySelector(sel);
+      const raw = (el?.getAttribute("content") || el?.getAttribute("href") || "").trim();
+      const resolved = resolveHttpUrl(raw, window.location.href);
+      if (resolved) {
+        posterUrl = resolved;
+        break;
+      }
+    }
+  }
+
   const videoSummary: PageVideoSummary = {
     hasVideoTag: totalVideos > 0,
     hasBlobVideo,

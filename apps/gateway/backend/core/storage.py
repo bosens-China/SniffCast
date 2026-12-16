@@ -8,6 +8,7 @@ import time
 import uuid
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote, urlparse
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 BASE_DIR = BACKEND_DIR.parent
@@ -27,6 +28,19 @@ def read_json(path: Path, default: Any) -> Any:
         return json.loads(path.read_text(encoding="utf-8"))
     except Exception:
         return default
+
+
+def normalize_history_poster_url(raw_url: str | None) -> str | None:
+    """Normalize a cover/poster URL so remote images always load via the safe gateway proxy."""
+    cleaned = (raw_url or "").strip()
+    if not cleaned:
+        return None
+    if cleaned.startswith("/api/catalog/poster?"):
+        return cleaned
+    parsed = urlparse(cleaned)
+    if parsed.scheme.lower() in ("http", "https") and parsed.netloc:
+        return f"/api/catalog/poster?url={quote(cleaned, safe='')}"
+    return None
 
 
 def write_json_atomic(path: Path, payload: Any) -> None:
@@ -113,7 +127,23 @@ class StateStore:
 
     def list_history(self) -> list[dict[str, Any]]:
         items = read_json(HISTORY_FILE, [])
-        return items if isinstance(items, list) else []
+        if not isinstance(items, list):
+            return []
+        enriched: list[dict[str, Any]] = []
+        for raw in items:
+            if not isinstance(raw, dict):
+                continue
+            item = dict(raw)
+            poster = normalize_history_poster_url(item.get("poster_url"))
+            if not poster and item.get("source_type") == "youtube":
+                extra = item.get("extra")
+                vid = str(extra.get("video_id") or "").strip() if isinstance(extra, dict) else ""
+                if vid:
+                    poster = normalize_history_poster_url(f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg")
+            if poster:
+                item["poster_url"] = poster
+            enriched.append(item)
+        return enriched
 
     def upsert_history(
         self,
@@ -124,10 +154,12 @@ class StateStore:
         position: float = 0.0,
         duration: float = 0.0,
         subtitle_url: str | None = None,
+        poster_url: str | None = None,
         extra: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         items = self.list_history()
         now = int(time.time())
+        norm_poster = normalize_history_poster_url(poster_url)
         existing_idx = next((i for i, it in enumerate(items) if it.get("url") == url), None)
 
         if existing_idx is not None:
@@ -140,6 +172,8 @@ class StateStore:
                 entry["duration"] = round(duration, 1)
             if subtitle_url is not None:
                 entry["subtitle_url"] = subtitle_url
+            if norm_poster:
+                entry["poster_url"] = norm_poster
             if extra:
                 entry["extra"] = {**entry.get("extra", {}), **extra}
             entry["updated_at"] = now
@@ -152,6 +186,7 @@ class StateStore:
                 "position": round(max(0.0, position), 1),
                 "duration": round(max(0.0, duration), 1),
                 "subtitle_url": subtitle_url,
+                "poster_url": norm_poster,
                 "extra": extra or {},
                 "updated_at": now,
             }

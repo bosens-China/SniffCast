@@ -154,7 +154,8 @@ async def cast_job_media(
     media_id: str,
     variant_url: str | None,
     title: str,
-    device_target: str | None,
+    poster_url: str | None = None,
+    device_target: str | None = None,
     allow_local_urls: bool,
     proxy_mgr: ProxyManager,
     dlna: DLNAController,
@@ -199,6 +200,7 @@ async def cast_job_media(
         or job.page_title
         or media_title_from_url(target_url)
     )
+    resolved_poster = (poster_url or "").strip() or str(job.video_summary.get("posterUrl") or "").strip() or None
     fmt = str(media.get("format") or "other")
     use_proxy = bool(
         media.get("hasAntiLeech")
@@ -224,6 +226,7 @@ async def cast_job_media(
             "url": proxy_url,
             "title": cast_title,
             "mime_type": cast_mime,
+            "poster_url": resolved_poster,
             "source_type": "proxy",
             "virtual_duration": probed_duration,
             "extra": {
@@ -240,6 +243,7 @@ async def cast_job_media(
         "url": target_url,
         "title": cast_title,
         "mime_type": media.get("mimeType"),
+        "poster_url": resolved_poster,
         "source_type": "direct",
     }
     if device_target:

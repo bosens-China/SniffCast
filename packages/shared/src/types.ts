@@ -242,6 +242,7 @@ export interface HistoryItem {
   position: number;
   duration: number;
   subtitle_url?: string | null;
+  poster_url?: string | null;
   updated_at: number;
 }
 
@@ -250,6 +251,7 @@ export interface CastDirectPayload {
   title?: string;
   mime_type?: string;
   subtitle_url?: string | null;
+  poster_url?: string | null;
   source_type?: string;
   start_position?: number;
   device_target?: string;
@@ -263,6 +265,7 @@ export interface CastProxyPayload {
   format: MediaFormat;
   manifest_text?: string;
   subtitle_url?: string | null;
+  poster_url?: string | null;
   start_position?: number | null;
   device_target?: string;
 }
@@ -272,6 +275,7 @@ export interface CastYouTubePayload {
   resume_session_id?: string;
   client_elapsed_ms?: number;
   title?: string;
+  poster_url?: string | null;
   quality: YouTubeQuality;
   sponsorblock: boolean;
   cookies_txt?: string;
@@ -284,6 +288,7 @@ export interface CastMagnetPayload {
   file_index?: number;
   subtitle_mode: SubtitleMode;
   subtitle_track_id?: string;
+  poster_url?: string | null;
   device_target?: string;
 }
 
@@ -387,5 +392,6 @@ export interface CastSniffMediaPayload {
   media_id: string;
   variant_url?: string;
   title?: string;
+  poster_url?: string | null;
   device_target?: string;
 }

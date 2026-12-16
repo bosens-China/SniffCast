@@ -231,6 +231,7 @@ class YouTubeControlMixin:
                     recast_kwargs: dict[str, Any] = {
                         "title": session.title,
                         "mime_type": session.mime_type,
+                        "poster_url": session.thumbnail or None,
                         "source_type": "youtube",
                         "start_position": target,
                         "virtual_offset": 0.0,
@@ -259,6 +260,7 @@ class YouTubeControlMixin:
             mkv_kwargs: dict[str, Any] = {
                 "title": session.title,
                 "mime_type": session.mime_type,
+                "poster_url": session.thumbnail or None,
                 "source_type": "youtube",
                 "virtual_offset": target,
                 "virtual_duration": session.duration if session.duration > 0 else None,

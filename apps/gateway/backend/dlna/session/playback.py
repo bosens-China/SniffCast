@@ -63,6 +63,7 @@ class DLNAPlaybackMixin:
         *,
         mime_type: str | None = None,
         subtitle_url: str | None = None,
+        poster_url: str | None = None,
         source_type: str = "direct",
         start_position: float = 0.0,
         virtual_offset: float = 0.0,
@@ -98,6 +99,7 @@ class DLNAPlaybackMixin:
             position=start_position,
             duration=virtual_duration or 0.0,
             subtitle_url=subtitle_url,
+            poster_url=poster_url,
             extra=extra,
         )
         if start_position > 1.0:

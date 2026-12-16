@@ -40,6 +40,7 @@ export function createCastActions(
         item.hasAntiLeech ||
         item.format === "hls" ||
         Boolean(item.manifestText);
+      const posterUrl = get().tabSnapshot?.videoSummary?.posterUrl || undefined;
       const kind: CastJobKind = useProxy ? "proxy" : "direct";
       const payload = useProxy
         ? {
@@ -49,11 +50,13 @@ export function createCastActions(
             headers: item.headers,
             format: item.format,
             manifest_text: item.manifestText,
+            poster_url: posterUrl,
           }
         : {
             url: item.url,
             title: item.title,
             mime_type: item.mimeType,
+            poster_url: posterUrl,
             source_type: item.isBlobBacked ? "sniff_blob" : "sniff_direct",
           };
 

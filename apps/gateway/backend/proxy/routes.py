@@ -50,6 +50,7 @@ async def cast_proxy(
             "title": title,
             "mime_type": cast_mime,
             "subtitle_url": req.subtitle_url,
+            "poster_url": req.poster_url,
             "source_type": "proxy",
             "start_position": req.start_position,
             "virtual_duration": probed_duration,

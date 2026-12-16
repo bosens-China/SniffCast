@@ -241,6 +241,7 @@ class CastProxyRequest(BaseModel):
     headers: MediaHeadersModel = Field(default_factory=MediaHeadersModel)
     format: str = Field(default="other")
     subtitle_url: str | None = Field(default=None)
+    poster_url: str | None = Field(default=None)
     start_position: float = Field(default=0.0, ge=0.0)
     manifest_text: str | None = Field(default=None)
     device_target: str | None = Field(default=None)

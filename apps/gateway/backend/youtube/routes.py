@@ -42,6 +42,7 @@ async def cast_youtube_endpoint(
         return await engine.cast_youtube(
             url=url,
             title=req.title or "",
+            poster_url=req.poster_url,
             quality=req.quality,
             sponsorblock=req.sponsorblock,
             cookies_txt=req.cookies_txt,

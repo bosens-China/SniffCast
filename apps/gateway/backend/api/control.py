@@ -109,6 +109,7 @@ def create_control_router(
             "title": title,
             "mime_type": req.mime_type,
             "subtitle_url": req.subtitle_url,
+            "poster_url": req.poster_url,
             "source_type": req.source_type,
             "start_position": req.start_position,
         }

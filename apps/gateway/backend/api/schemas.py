@@ -20,6 +20,7 @@ class CastUrlRequest(BaseModel):
     title: str = Field(default="")
     mime_type: str | None = Field(default=None)
     subtitle_url: str | None = Field(default=None)
+    poster_url: str | None = Field(default=None)
     source_type: str = Field(default="direct")
     start_position: float = Field(default=0.0, ge=0.0)
     device_target: str | None = Field(default=None)
