@@ -245,8 +245,8 @@ export function RemoteApp() {
           className={cn(
             "min-w-0 flex-1 px-3 py-4 sm:px-5 lg:px-6 lg:py-5",
             showMobileDock && !remoteOverlayOpen
-              ? "pb-32 md:pb-24"
-              : "pb-20 md:pb-8"
+              ? "pb-[calc(9.5rem+env(safe-area-inset-bottom))] md:pb-24"
+              : "pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-8"
           )}
         >
           <PwaStatusBar

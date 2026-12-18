@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { CatalogCard, CatalogFeedKind } from "@sniffcast/shared";
 import {
   AlertTriangle,
@@ -30,6 +30,19 @@ interface CatalogPosterWallProps {
 }
 
 type PageToken = number | "ellipsis-left" | "ellipsis-right";
+
+function scrollPageToTop(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.scrollTo({ top: 0, left: 0, behavior: "instant" as ScrollBehavior });
+  } catch {
+    window.scrollTo(0, 0);
+  }
+  if (typeof document !== "undefined") {
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+  }
+}
 
 function getPaginationTokens(current: number, totalPages: number): PageToken[] {
   const total = Math.max(1, current, totalPages);
@@ -132,12 +145,31 @@ export function CatalogPosterWall({
   const canGoNext = !loading && hasMore;
   const pageTokens = getPaginationTokens(page, effectiveTotalPages);
 
+  const lastPageKeyRef = useRef(`${activeFeed}:${page}`);
+  const pendingScrollTopRef = useRef(false);
+
+  useEffect(() => {
+    const currentKey = `${activeFeed}:${page}`;
+    let shouldScroll = false;
+    if (currentKey !== lastPageKeyRef.current) {
+      lastPageKeyRef.current = currentKey;
+      shouldScroll = true;
+      pendingScrollTopRef.current = loading;
+    } else if (!loading && pendingScrollTopRef.current) {
+      pendingScrollTopRef.current = false;
+      shouldScroll = true;
+    }
+    if (!shouldScroll) return;
+    scrollPageToTop();
+    const frame = window.requestAnimationFrame(() => scrollPageToTop());
+    return () => window.cancelAnimationFrame(frame);
+  }, [activeFeed, page, loading]);
+
   const handlePageChange = (nextPage: number) => {
     if (loading || nextPage < 1 || nextPage === page) return;
+    pendingScrollTopRef.current = true;
     onGoToPage(nextPage);
-    if (typeof window !== "undefined") {
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    }
+    scrollPageToTop();
   };
 
   return (
@@ -289,7 +321,7 @@ export function CatalogPosterWall({
       {!loading && showPagination ? (
         <nav
           aria-label="片单分页"
-          className="flex items-center justify-center gap-1.5 pt-2"
+          className="flex items-center justify-center gap-1.5 pt-2 pb-1"
         >
           <Button
             type="button"
