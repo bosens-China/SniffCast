@@ -8,6 +8,7 @@ from typing import Any, Callable
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 
+from backend import __version__
 from backend.api.schemas import ConfigPatchRequest, DeviceSelectRequest
 from backend.catalog.models import DEFAULT_4KVM_URL, DEFAULT_CILIXIONG_URL, parse_site_origin
 from backend.core.config import config_manager, list_ipv4_candidates
@@ -56,7 +57,7 @@ def create_gateway_router(
         cfg = config_manager.config
         return {
             "ok": True,
-            "version": "0.1.0",
+            "version": __version__,
             "lan_ip": cfg.resolved_lan_ip(),
             "base_url": cfg.base_url(),
             "log_file": str(log_file),

@@ -1,8 +1,13 @@
+import { readFileSync } from "node:fs";
 import babel from "@rolldown/plugin-babel";
 import { tailwindSources } from "@sniffcast/ui/tailwindSources";
 import tailwindcss from "@tailwindcss/vite";
 import { reactCompilerPreset } from "@vitejs/plugin-react";
 import { defineConfig } from "wxt";
+
+const { version } = JSON.parse(
+  readFileSync(new URL("./package.json", import.meta.url), "utf8"),
+) as { version: string };
 
 export default defineConfig({
   srcDir: "src",
@@ -27,7 +32,7 @@ export default defineConfig({
     name: "SniffCast 嗅投",
     description:
       "网页视频流 / blob 源嗅探、YouTube 4K 直投、磁力链接秒播到智能电视与 DLNA 设备",
-    version: "0.1.0",
+    version,
     permissions: [
       "storage",
       "tabs",

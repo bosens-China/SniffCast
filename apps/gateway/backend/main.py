@@ -13,6 +13,7 @@ from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 
+from backend import __version__
 from backend.api.control import cleanup_other_engines, create_control_router, enrich_status
 from backend.api.gateway import create_gateway_router
 from backend.catalog.routes import router as catalog_router
@@ -156,7 +157,7 @@ async def lifespan(_app: FastAPI):
                 logger.warning("Shutdown cleanup error for %s: %s", name, exc)
 
 
-app = FastAPI(title="SniffCast Gateway", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="SniffCast Gateway", version=__version__, lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
