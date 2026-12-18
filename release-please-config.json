@@ -1,0 +1,65 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "release-type": "node",
+  "include-component-in-tag": false,
+  "bump-minor-pre-major": true,
+  "bump-patch-for-minor-pre-major": true,
+  "changelog-sections": [
+    { "type": "feat", "section": "新功能" },
+    { "type": "fix", "section": "问题修复" },
+    { "type": "perf", "section": "性能优化" },
+    { "type": "refactor", "section": "代码重构" },
+    { "type": "docs", "section": "文档更新" },
+    { "type": "chore", "section": "其他更新", "hidden": true },
+    { "type": "ci", "section": "持续集成", "hidden": true },
+    { "type": "build", "section": "构建系统", "hidden": true },
+    { "type": "test", "section": "测试", "hidden": true },
+    { "type": "style", "section": "代码风格", "hidden": true }
+  ],
+  "packages": {
+    ".": {
+      "package-name": "SniffCast",
+      "extra-files": [
+        {
+          "type": "json",
+          "path": "apps/extension/package.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
+          "path": "apps/remote/package.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
+          "path": "apps/gateway/package.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "toml",
+          "path": "apps/gateway/pyproject.toml",
+          "jsonpath": "$.project.version"
+        },
+        {
+          "type": "toml",
+          "path": "apps/gateway/uv.lock",
+          "jsonpath": "$.package[?(@.name.value=='sniffcast')].version"
+        },
+        {
+          "type": "generic",
+          "path": "apps/gateway/backend/__init__.py"
+        },
+        {
+          "type": "json",
+          "path": "packages/shared/package.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
+          "path": "packages/ui/package.json",
+          "jsonpath": "$.version"
+        }
+      ]
+    }
+  }
+}
