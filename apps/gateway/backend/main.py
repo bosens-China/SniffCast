@@ -239,12 +239,43 @@ async def index() -> Response:
 
 @app.get("/manifest.json")
 async def pwa_manifest() -> FileResponse:
-    return FileResponse(_require_static("manifest.json"), media_type="application/manifest+json")
+    return FileResponse(
+        _require_static("manifest.json"),
+        media_type="application/manifest+json",
+        headers={"Cache-Control": "no-cache"},
+    )
+
+
+@app.get("/sw.js")
+async def pwa_service_worker() -> FileResponse:
+    return FileResponse(
+        _require_static("sw.js"),
+        media_type="application/javascript",
+        headers={
+            "Cache-Control": "no-cache",
+            "Service-Worker-Allowed": "/",
+        },
+    )
 
 
 @app.get("/icon.svg")
 async def pwa_icon() -> FileResponse:
     return FileResponse(_require_static("icon.svg"), media_type="image/svg+xml")
+
+
+@app.get("/icons/{icon_name:path}")
+async def pwa_icon_asset(icon_name: str) -> FileResponse:
+    icons_root = (STATIC_DIR / "icons").resolve()
+    target = (icons_root / icon_name).resolve()
+    if not target.is_relative_to(icons_root) or not target.is_file():
+        raise HTTPException(status_code=404, detail="图标资源不存在")
+    suffix = target.suffix.lower()
+    media_type = "image/png" if suffix == ".png" else "image/svg+xml" if suffix == ".svg" else None
+    return FileResponse(
+        target,
+        media_type=media_type,
+        headers={"Cache-Control": "public, max-age=604800"},
+    )
 
 
 @app.get("/assets/{asset_path:path}")

@@ -89,10 +89,62 @@ class TestGatewayContractsAndStaticGuard(unittest.TestCase):
                 self.assertEqual(r_dev.status_code, 200)
                 self.assertEqual(r_dev.json()["mode"], "dev")
 
-            # Missing static build -> friendly 503 on / and /manifest.json, 404 on /assets/*
+            # Missing static build -> friendly 503 on /, /manifest.json and /sw.js, 404 on /assets/* and /icons/*
             self.assertEqual(client.get("/").status_code, 503)
             self.assertEqual(client.get("/manifest.json").status_code, 503)
+            self.assertEqual(client.get("/sw.js").status_code, 503)
             self.assertEqual(client.get("/assets/missing.js").status_code, 404)
+            self.assertEqual(client.get("/icons/icon-192.png").status_code, 404)
+
+    def test_pwa_static_endpoints_and_icon_traversal_guard(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            static_dir = Path(tmpdir)
+            icons_dir = static_dir / "icons"
+            icons_dir.mkdir(parents=True, exist_ok=True)
+            (static_dir / "index.html").write_text("<!doctype html><title>SniffCast</title>", encoding="utf-8")
+            (static_dir / "manifest.json").write_text('{"name":"SniffCast"}', encoding="utf-8")
+            (static_dir / "sw.js").write_text("self.addEventListener('fetch', () => {});", encoding="utf-8")
+            (static_dir / "secret.txt").write_text("top-secret", encoding="utf-8")
+            png_bytes = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
+            (icons_dir / "icon-192.png").write_bytes(png_bytes)
+            (icons_dir / "badge.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'/>", encoding="utf-8")
+
+            with (
+                patch.object(main, "STATIC_DIR", static_dir),
+                patch.object(main.dlna_controller, "start", new_callable=AsyncMock),
+                patch.object(main.dlna_controller, "stop", new_callable=AsyncMock),
+                patch.object(main.magnet_engine, "start", new_callable=AsyncMock),
+                patch.object(main.magnet_engine, "stop", new_callable=AsyncMock),
+                patch.object(main.youtube_engine, "start", new_callable=AsyncMock),
+                patch.object(main.youtube_engine, "stop", new_callable=AsyncMock),
+                patch.object(main.proxy_manager, "aclose", new_callable=AsyncMock),
+                TestClient(main.app) as client,
+            ):
+                r_sw = client.get("/sw.js")
+                self.assertEqual(r_sw.status_code, 200)
+                self.assertTrue(r_sw.headers.get("content-type", "").startswith("application/javascript"))
+                self.assertEqual(r_sw.headers.get("cache-control"), "no-cache")
+                self.assertEqual(r_sw.headers.get("service-worker-allowed"), "/")
+                self.assertIn("fetch", r_sw.text)
+
+                r_manifest = client.get("/manifest.json")
+                self.assertEqual(r_manifest.status_code, 200)
+                self.assertTrue(r_manifest.headers.get("content-type", "").startswith("application/manifest+json"))
+                self.assertEqual(r_manifest.headers.get("cache-control"), "no-cache")
+
+                r_png = client.get("/icons/icon-192.png")
+                self.assertEqual(r_png.status_code, 200)
+                self.assertEqual(r_png.headers.get("content-type"), "image/png")
+                self.assertEqual(r_png.content, png_bytes)
+
+                r_svg = client.get("/icons/badge.svg")
+                self.assertEqual(r_svg.status_code, 200)
+                self.assertTrue(r_svg.headers.get("content-type", "").startswith("image/svg+xml"))
+
+                self.assertEqual(client.get("/icons/missing.png").status_code, 404)
+                self.assertEqual(client.get("/icons/%2e%2e/secret.txt").status_code, 404)
+                self.assertEqual(client.get("/icons/..%2fsecret.txt").status_code, 404)
+                self.assertEqual(client.get("/icons/../secret.txt").status_code, 404)
 
 
 if __name__ == "__main__":
