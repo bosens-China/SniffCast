@@ -3,12 +3,18 @@
 from __future__ import annotations
 
 import html
+import logging
+import math
 import re
 from urllib.parse import urljoin
 
 from backend.catalog.models import CatalogCard, CatalogMagnetItem, CatalogMediaKind, proxy_poster_url
 from backend.catalog.providers.http import fetch_html
 from backend.magnet.metadata.uri import extract_info_hash
+
+logger = logging.getLogger("sniffcast.catalog")
+
+DEFAULT_TOP250_PAGE_SIZE = 50
 
 _CARD_LINK_RE = re.compile(
     r'<a\b[^>]*href=["\'](/(movie|drama)/(\d+)\.html)["\'][^>]*>(.*?)</a>',
@@ -142,20 +148,57 @@ def parse_cilixiong_detail_magnets_html(page_html: str) -> list[CatalogMagnetIte
     return items
 
 
+def _top250_path(upstream_page: int) -> str:
+    return "/top250/" if upstream_page == 1 else f"/top250/index_{upstream_page}.html"
+
+
 async def fetch_cilixiong_top250(
-    base_url: str, *, page: int = 1
-) -> tuple[list[CatalogCard], bool, int]:
+    base_url: str, *, page: int = 1, page_size: int = DEFAULT_TOP250_PAGE_SIZE
+) -> tuple[list[CatalogCard], bool, int, bool]:
     safe_page = max(1, int(page))
-    path = "/top250/" if safe_page == 1 else f"/top250/index_{safe_page}.html"
-    page_html = await fetch_html(
-        f"{base_url}{path}",
+    safe_size = max(1, int(page_size))
+    first_upstream = (safe_page - 1) * 2 + 1
+    if first_upstream > 30:
+        return [], False, 15, False
+    second_upstream = first_upstream + 1
+
+    first_html = await fetch_html(
+        f"{base_url}{_top250_path(first_upstream)}",
         headers={"Referer": f"{base_url}/"},
     )
-    cards, max_page = parse_cilixiong_cards_html(page_html, base_url, limit=24)
-    capped_max = min(30, max_page)
-    total_pages = max(safe_page, capped_max) if cards else max(1, capped_max)
+    cards, max_page = parse_cilixiong_cards_html(first_html, base_url, limit=safe_size)
+    capped_upstream_max = min(30, max_page)
+    partial = False
+
+    if len(cards) < safe_size and second_upstream <= capped_upstream_max:
+        try:
+            second_html = await fetch_html(
+                f"{base_url}{_top250_path(second_upstream)}",
+                headers={"Referer": f"{base_url}/"},
+            )
+        except Exception as exc:
+            partial = True
+            logger.warning(
+                "Cilixiong top250 secondary upstream page %d failed, returning partial page: %s",
+                second_upstream,
+                exc,
+            )
+        else:
+            more_cards, max_page_2 = parse_cilixiong_cards_html(second_html, base_url, limit=safe_size)
+            capped_upstream_max = min(30, max(capped_upstream_max, max_page_2))
+            seen_ids = {card.id for card in cards}
+            for card in more_cards:
+                if card.id in seen_ids:
+                    continue
+                seen_ids.add(card.id)
+                cards.append(card)
+                if len(cards) >= safe_size:
+                    break
+
+    logical_total = max(1, math.ceil(capped_upstream_max / 2))
+    total_pages = max(safe_page, logical_total) if cards else logical_total
     has_more = safe_page < total_pages and len(cards) > 0
-    return cards, has_more, total_pages
+    return cards, has_more, total_pages, partial
 
 
 async def search_cilixiong(base_url: str, query: str, *, limit: int = 20) -> list[CatalogCard]:

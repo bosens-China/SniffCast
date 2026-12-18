@@ -91,7 +91,7 @@ class CatalogService:
         safe_page = max(1, min(30, int(page)))
         url_4kvm, url_cilixiong = self._site_urls()
         site_origin = url_cilixiong if feed == "douban_top250" else url_4kvm
-        cache_key = f"{feed}:{safe_page}:{site_origin}"
+        cache_key = f"{feed}:p50:{safe_page}:{site_origin}"
         torr_ready = await self._torrserver_ready()
 
         if not refresh:
@@ -114,13 +114,14 @@ class CatalogService:
 
         try:
             if feed == "douban_top250":
-                items, has_more, total_pages = await fetch_cilixiong_top250(
+                items, has_more, total_pages, partial = await fetch_cilixiong_top250(
                     url_cilixiong, page=safe_page
                 )
             else:
-                items = await fetch_4kvm_hot(url_4kvm, limit=24)
+                items = await fetch_4kvm_hot(url_4kvm, limit=50)
                 has_more = False
                 total_pages = 1
+                partial = False
         except Exception as exc:
             logger.warning("Catalog feed %s (page=%d) failed: %s", feed, safe_page, exc)
             stale = self._feed_cache.get(cache_key, allow_stale=True)
@@ -152,7 +153,7 @@ class CatalogService:
                 torrserver_available=torr_ready,
             )
 
-        if items:
+        if items and not partial:
             self._feed_cache.set(
                 cache_key,
                 {

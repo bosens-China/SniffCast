@@ -105,17 +105,25 @@ def _parse_cards_from_html(
     return cards
 
 
-def parse_4kvm_hot_html(page_html: str, base_url: str, *, limit: int = 24) -> list[CatalogCard]:
-    """Extract trending cards starting from 4kvm's homepage '今天热播' section."""
+def parse_4kvm_hot_html(page_html: str, base_url: str, *, limit: int = 50) -> list[CatalogCard]:
+    """Extract trending cards prioritizing 4kvm's '今天热播' section and backfilling up to limit."""
     start_idx = page_html.find("今天热播")
     snippet = page_html[start_idx:] if start_idx >= 0 else page_html
     vip_idx = snippet.find("vip影片")
     if vip_idx > 0:
         snippet = snippet[:vip_idx]
     cards = _parse_cards_from_html(snippet, base_url, limit=limit)
-    if cards:
+    if len(cards) >= limit:
         return cards
-    return _parse_cards_from_html(page_html, base_url, limit=limit)
+    seen_ids = {card.id for card in cards}
+    for extra in _parse_cards_from_html(page_html, base_url, limit=limit + len(seen_ids)):
+        if extra.id in seen_ids:
+            continue
+        seen_ids.add(extra.id)
+        cards.append(extra)
+        if len(cards) >= limit:
+            break
+    return cards
 
 
 def parse_4kvm_search_html(page_html: str, base_url: str, *, limit: int = 20) -> list[CatalogCard]:
@@ -123,7 +131,7 @@ def parse_4kvm_search_html(page_html: str, base_url: str, *, limit: int = 20) ->
     return _parse_cards_from_html(page_html, base_url, limit=limit)
 
 
-async def fetch_4kvm_hot(base_url: str, *, limit: int = 24) -> list[CatalogCard]:
+async def fetch_4kvm_hot(base_url: str, *, limit: int = 50) -> list[CatalogCard]:
     page_html = await fetch_html(f"{base_url}/", headers={"Referer": f"{base_url}/"})
     return parse_4kvm_hot_html(page_html, base_url, limit=limit)
 

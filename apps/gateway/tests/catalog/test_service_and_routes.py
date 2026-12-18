@@ -36,7 +36,7 @@ class CatalogServiceTests(unittest.IsolatedAsyncioTestCase):
 
             with patch(
                 "backend.catalog.service.fetch_cilixiong_top250",
-                new=AsyncMock(return_value=(sample_cards, True, 11)),
+                new=AsyncMock(return_value=(sample_cards, True, 11, False)),
             ) as mock_fetch:
                 svc = CatalogService(cache_file=cache_file, check_torrserver=AsyncMock(return_value=False))
                 res1 = await svc.get_feed("douban_top250", page=1)
@@ -66,6 +66,31 @@ class CatalogServiceTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(res3.total_pages, 11)
                 self.assertEqual(len(res3.items), 1)
                 self.assertIn("缓存", res3.error or "")
+
+            hot_cards = [_card("4kvm", "4kvm:hot1", "热播片", "https://www.4kvm.net/play/hot1")]
+            with patch("backend.catalog.service.fetch_4kvm_hot", new=AsyncMock(return_value=hot_cards)) as mock_hot:
+                res_hot = await svc2.get_feed("hot", page=1)
+                self.assertEqual(len(res_hot.items), 1)
+                mock_hot.assert_awaited_once()
+                self.assertIsNotNone(mock_hot.await_args)
+                assert mock_hot.await_args is not None
+                self.assertEqual(mock_hot.await_args.kwargs.get("limit"), 50)
+                self.assertIn(":p50:", cache_file.read_text(encoding="utf-8"))
+
+            # Partial degraded feed is returned immediately without poisoning the 6-hour disk cache
+            with patch(
+                "backend.catalog.service.fetch_cilixiong_top250",
+                new=AsyncMock(return_value=(sample_cards, True, 8, True)),
+            ) as mock_partial:
+                res_partial1 = await svc2.get_feed("douban_top250", page=2)
+                self.assertFalse(res_partial1.cached)
+                self.assertEqual(len(res_partial1.items), 1)
+                self.assertEqual(res_partial1.total_pages, 8)
+
+                res_partial2 = await svc2.get_feed("douban_top250", page=2)
+                self.assertFalse(res_partial2.cached)
+                self.assertEqual(mock_partial.await_count, 2)
+                self.assertNotIn("douban_top250:p50:2:", cache_file.read_text(encoding="utf-8"))
 
     async def test_search_degrades_gracefully_when_one_source_fails(self) -> None:
         online = [_card("4kvm", "4kvm:abc", "流浪地球2", "https://www.4kvm.net/play/abc")]
