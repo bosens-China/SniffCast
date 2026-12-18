@@ -1,0 +1,59 @@
+# Changelog
+
+## [0.1.1](https://github.com/bosens-China/SniffCast/compare/v0.1.0...v0.1.1) (2026-12-18)
+
+
+### 新功能
+
+* **catalog:** 将豆瓣高分与近期热播每页条数提升至 50 并避免降级半页落盘缓存 ([ddee68e](https://github.com/bosens-China/SniffCast/commit/ddee68e5eb754ec5060616c13bea32500dd93de3))
+* **catalog:** 榜单接口返回 total_pages 并支持海报墙页码分页 ([0c5a607](https://github.com/bosens-China/SniffCast/commit/0c5a607140dca09c1d5f8d5fa1845d4c670d56d8))
+* **docker:** 新增局域网自动 HTTPS 与 Windows 单文件 Compose 编排并修复构建忽略规则 ([5b5e44c](https://github.com/bosens-China/SniffCast/commit/5b5e44cce8e2d33af06e50899d585bd0c8e0c663))
+* **gateway:** add Playwright webpage sniffer, persistent Chrome auth, and HLS inspect failover ([c9e48b3](https://github.com/bosens-China/SniffCast/commit/c9e48b34a1045528ca632f2aa9eac07179a8da00))
+* **gateway:** 托管 PWA Service Worker 与图标静态资源并补充路径安全测试 ([5320379](https://github.com/bosens-China/SniffCast/commit/53203792c74a2659aa7c340d159d0c6bfd8ffa26))
+* **gateway:** 支持投屏历史封面持久化与网页/YouTube 封面自动提取 ([11afbc9](https://github.com/bosens-China/SniffCast/commit/11afbc90fe7c2355bdde989c867801e17bc48aae))
+* **gateway:** 支持跨平台按需安装 TorrServer 与实时进度反馈 ([258d76a](https://github.com/bosens-China/SniffCast/commit/258d76ad82d4d345d14f24e8603b0851c3e6c82f))
+* **gateway:** 新增 4k影视与磁力熊双源搜索、榜单缓存及安全海报反代 ([76b4020](https://github.com/bosens-China/SniffCast/commit/76b402066fd5b62201f98b4a882675c1f1904141))
+* **gateway:** 新增跨平台电脑电源控制接口与可取消倒计时调度 ([795837c](https://github.com/bosens-China/SniffCast/commit/795837cfc1d2c6119b26199975f0726e6c5125d8))
+* **gateway:** 移除前端 /static 前缀并在开发模式重定向根路径至 Vite ([ee7191f](https://github.com/bosens-China/SniffCast/commit/ee7191fafc3c3c8433c1af287230c347e3ae32fa))
+* initial SniffCast monorepo with multi-tab DLNA casting and quality checks ([a06ebe8](https://github.com/bosens-China/SniffCast/commit/a06ebe829857b0e923af0d9d42cc96769447403b))
+* **remote:** upgrade LAN web remote with webpage sniffer, Chrome login assist, and compact player ([598287a](https://github.com/bosens-China/SniffCast/commit/598287a31611ca20710d4a8b896593fac8a324cb))
+* **remote:** 升级 H5 历史记录封面卡片并支持网关就绪自动重试加载 ([fd8ec07](https://github.com/bosens-China/SniffCast/commit/fd8ec0735be2eb9d1f3fdcf6c03057c56970b12e))
+* **remote:** 升级 H5 首屏海报墙、双源搜索与 TorrServer 一键初始化 ([9bba5ce](https://github.com/bosens-China/SniffCast/commit/9bba5cef813e10b4d9ca54fc75b71487ba7fa28c))
+* **remote:** 升级 PWA 资产、Service Worker、渐进式 Hooks 与息屏唤醒同步 ([506eb87](https://github.com/bosens-China/SniffCast/commit/506eb879306e342a07fa0d3f4c4e62ca21c8baab))
+* **remote:** 新增固定平板专注遥控模式、安全区适配与 PWA 状态交互 ([c186c42](https://github.com/bosens-China/SniffCast/commit/c186c4247f2f5c958bead36664f93d2d12fb4a1d))
+* **remote:** 网页遥控台支持远程关机/休眠、二次确认与倒计时取消 ([30f29a9](https://github.com/bosens-China/SniffCast/commit/30f29a92360baf81745cb501ac5c2d28b6fa6dd0))
+* **shared:** add webpage sniff job and persistent browser auth client contracts ([bd46790](https://github.com/bosens-China/SniffCast/commit/bd46790601b739cf5027b821005403c5dfc6257f))
+* **ui:** 新增 Sheet 抽屉组件并支持 Input 透传 ref ([439a273](https://github.com/bosens-China/SniffCast/commit/439a273884717c06ae448dbffcf3a4712aea29fd))
+
+
+### 问题修复
+
+* **ci:** 放宽 Playwright E2E 轮询超时并加速多架构 Docker 前端构建 ([c6283af](https://github.com/bosens-China/SniffCast/commit/c6283af4e053817497f0ddd84ed1cfe24e6f0062))
+* **ci:** 补充 Docker 运行时 libatomic1 依赖并允许上传隐藏目录扩展包 ([3ce7a56](https://github.com/bosens-China/SniffCast/commit/3ce7a56bbc46f85fb8fef578a7370df8f15cdc91))
+* **gateway:** 修正 dev_server 在 Windows 热重载子进程中的模块路径 ([8c53bc8](https://github.com/bosens-China/SniffCast/commit/8c53bc8a3865cb5546c18928ac170cbe62b2d75d))
+* **remote:** 修复移动端主屏底部安全区遮挡分页并优化翻页自动回顶 ([66d79b8](https://github.com/bosens-China/SniffCast/commit/66d79b863098abd2c3cd1b5b35b4e0ce7f69045d))
+
+
+### 代码重构
+
+* **extension:** 移除模拟预览模式并迁移旧设置 ([3f133d5](https://github.com/bosens-China/SniffCast/commit/3f133d5a954c86b8d7d6db1072d001a02d358f26))
+* **gateway:** 开发模式改为纯 API 网关并移除硬编码 Vite 端口 ([993e210](https://github.com/bosens-China/SniffCast/commit/993e2105aca3f8acec2a43eed6e067178ac411bd))
+* **remote:** 升级全宽响应式大屏布局并改为全端底部遥控条 ([0362409](https://github.com/bosens-China/SniffCast/commit/0362409d22f72c0c824f0940fc2a0c84fa4ba4a7))
+* **remote:** 重构三端响应式工作台布局与抽屉式设备管理 ([e38fc45](https://github.com/bosens-China/SniffCast/commit/e38fc457dc9b9fbb4e334873ee5378d00ca3c01e))
+* standardize monorepo structure, deduplicate core logic, and modernize remote & streaming ([4f74e0c](https://github.com/bosens-China/SniffCast/commit/4f74e0c8acacdcf083d99702c550b1e9eeb9a7ae))
+* **web:** 拆分 H5 与共享 UI 包，支持根目录同时启动三端 ([d00400c](https://github.com/bosens-China/SniffCast/commit/d00400c841e5d58d66cb11dd30c963ec4a1202d1))
+* 统一扩展与网关运行时版本号单一数据源 ([7cbeddc](https://github.com/bosens-China/SniffCast/commit/7cbeddc108fa45c86ecfc99a6ba03eb277136cbd))
+
+
+### 文档更新
+
+* update README and PRD for LAN web sniffing and persistent browser login ([7141dfa](https://github.com/bosens-China/SniffCast/commit/7141dfa84eedf719dfc50fc0f44e4747db71dcc2))
+* 修改 README.md 文件 ([1709136](https://github.com/bosens-China/SniffCast/commit/17091362f9084166e013fad71f6ab9cc79f7f3a5))
+* 收口产品 PRD 并补充 Docker 部署与 CI 发布说明 ([f8501a6](https://github.com/bosens-China/SniffCast/commit/f8501a649df5522a1326df280d986c0be0caf1f0))
+* 新增局域网 PWA 安装与自动 HTTPS 部署指南 ([632e527](https://github.com/bosens-China/SniffCast/commit/632e5270d2d708dcf23e0c0ea12d5971385a17a9))
+* 更新 H5 大屏布局与根路径路由配置说明 ([4ff97eb](https://github.com/bosens-China/SniffCast/commit/4ff97eb8083f967e9f915d27a5f8714f8113a3d7))
+* 更新 Nginx 反代编排与纯 API 开发模式说明 ([1e06998](https://github.com/bosens-China/SniffCast/commit/1e06998691e35ad662fe760b3ae851acf3c9e13f))
+* 更新 README 与产品 PRD 记录 H5 影视发现和按需安装策略 ([ab0be2a](https://github.com/bosens-China/SniffCast/commit/ab0be2a40cfc377924bd1977054301ec41caa19c))
+* 更新三端流媒体工作台布局与抽屉式设备管理 PRD 说明 ([2755486](https://github.com/bosens-China/SniffCast/commit/2755486b4198b50f160a339967f03c545dfb3442))
+* 精简 README，补充投屏海报和首次使用步骤 ([58eafd8](https://github.com/bosens-China/SniffCast/commit/58eafd8fd383d6dd83952207b6d2e1486e4d79f0))
+* 补充电脑电源控制功能与 PRD 说明 ([fde87aa](https://github.com/bosens-China/SniffCast/commit/fde87aa1dce2241333d79bdfe3e58745561bbd69))
