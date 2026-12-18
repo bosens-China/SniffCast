@@ -80,7 +80,18 @@
     @apply border-border outline-ring/50;
   }
 
+  html,
+  body {
+    overscroll-behavior-y: none;
+  }
+
   body {
     @apply m-0 bg-background p-0 font-sans text-foreground antialiased selection:bg-primary/20;
+  }
+
+  button,
+  [role="slider"] {
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
   }
 }

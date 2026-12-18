@@ -4,10 +4,12 @@ import {
   type DlnaDevice,
   type PlaybackStatus,
 } from "@sniffcast/shared";
-import { ChevronUp, Pause, Play, Square } from "lucide-react";
+import { ChevronUp, Maximize2, Pause, Play, Square } from "lucide-react";
 import { Button } from "@sniffcast/ui/button";
 import { cn } from "@sniffcast/ui/utils";
 import { remoteApi } from "@/modules/hooks/client";
+import { triggerHaptic } from "@/modules/pwa/helpers";
+import type { ScreenWakeLockState } from "@/modules/pwa/useScreenWakeLock";
 import { resolvePlaybackBadgeInfo } from "@/modules/sniff/helpers";
 import { CompactRemoteCard } from "./CompactRemoteCard";
 
@@ -17,8 +19,10 @@ interface MobileRemoteDockProps {
   status: PlaybackStatus | null;
   selectedDevice: DlnaDevice | null;
   wsConnected: boolean;
+  wakeLock?: ScreenWakeLockState;
   onExpand: () => void;
   onCollapse: () => void;
+  onEnterFocusMode?: () => void;
   onStatusUpdated: (status: PlaybackStatus) => void;
   onToast: (message: string, isError?: boolean) => void;
 }
@@ -29,8 +33,10 @@ export function MobileRemoteDock({
   status,
   selectedDevice,
   wsConnected,
+  wakeLock,
   onExpand,
   onCollapse,
+  onEnterFocusMode,
   onStatusUpdated,
   onToast,
 }: MobileRemoteDockProps) {
@@ -45,6 +51,7 @@ export function MobileRemoteDock({
   const position = Math.max(0, Math.floor(Number(status?.position) || 0));
 
   const handleTogglePlay = async () => {
+    triggerHaptic(12);
     setBusyAction("toggle");
     try {
       const next = isPlaying
@@ -59,6 +66,7 @@ export function MobileRemoteDock({
   };
 
   const handleStop = async () => {
+    triggerHaptic(16);
     setBusyAction("stop");
     try {
       const next = await remoteApi.stop();
@@ -72,19 +80,21 @@ export function MobileRemoteDock({
 
   if (expanded) {
     return (
-      <div className="fixed inset-0 z-40 flex items-end justify-center p-3 sm:p-5">
+      <div className="fixed inset-0 z-40 flex items-end justify-center p-3 pb-[env(safe-area-inset-bottom)] sm:p-5">
         <div
           className="fixed inset-0 bg-black/45 backdrop-blur-[2px]"
           onClick={onCollapse}
           aria-hidden="true"
         />
-        <div className="relative z-10 w-full max-w-lg">
+        <div className="relative z-10 mb-3 w-full max-w-lg sm:mb-0">
           <CompactRemoteCard
             status={status}
             selectedDevice={selectedDevice}
             wsConnected={wsConnected}
+            wakeLock={wakeLock}
             onStatusUpdated={onStatusUpdated}
             onToast={onToast}
+            onEnterFocusMode={onEnterFocusMode}
             onCollapse={onCollapse}
             className="shadow-2xl"
           />
@@ -94,7 +104,7 @@ export function MobileRemoteDock({
   }
 
   return (
-    <div className="fixed inset-x-3 bottom-[calc(3.75rem+env(safe-area-inset-bottom))] z-40 mx-auto max-w-2xl md:inset-x-6 md:bottom-4 lg:right-6 lg:left-66 lg:max-w-none">
+    <div className="fixed inset-x-3 bottom-[calc(3.75rem+env(safe-area-inset-bottom))] z-40 mx-auto max-w-2xl select-none md:inset-x-6 md:bottom-4 lg:right-6 lg:left-66 lg:max-w-none">
       <div className="flex items-center gap-2.5 rounded-2xl border border-border bg-card/95 px-3.5 py-2 shadow-xl backdrop-blur-md">
         <button
           type="button"
@@ -121,6 +131,23 @@ export function MobileRemoteDock({
         </button>
 
         <div className="flex shrink-0 items-center gap-1.5">
+          {onEnterFocusMode ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              className="h-8 gap-1 rounded-full px-2.5 text-xs font-medium"
+              onClick={() => {
+                triggerHaptic(8);
+                onEnterFocusMode();
+              }}
+              aria-label="进入专注遥控模式"
+              title="专注遥控"
+            >
+              <Maximize2 className="size-3.5" />
+              <span className="hidden lg:inline">专注遥控</span>
+            </Button>
+          ) : null}
           <Button
             type="button"
             size="icon-sm"

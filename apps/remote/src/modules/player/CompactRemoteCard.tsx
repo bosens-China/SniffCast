@@ -9,6 +9,7 @@ import {
   Activity,
   AlertTriangle,
   ChevronDown,
+  Maximize2,
   Pause,
   Play,
   Square,
@@ -23,15 +24,20 @@ import { Card, CardContent, CardHeader } from "@sniffcast/ui/card";
 import { Slider } from "@sniffcast/ui/slider";
 import { cn } from "@sniffcast/ui/utils";
 import { remoteApi } from "@/modules/hooks/client";
+import { triggerHaptic } from "@/modules/pwa/helpers";
+import type { ScreenWakeLockState } from "@/modules/pwa/useScreenWakeLock";
 import { resolvePlaybackBadgeInfo } from "@/modules/sniff/helpers";
+import { WakeLockToggleButton } from "./PwaStatusBar";
 import { RemoteYouTubeStreamStatus } from "./RemoteYouTubeStreamStatus";
 
 interface CompactRemoteCardProps {
   status: PlaybackStatus | null;
   selectedDevice: DlnaDevice | null;
   wsConnected: boolean;
+  wakeLock?: ScreenWakeLockState;
   onStatusUpdated: (status: PlaybackStatus) => void;
   onToast: (message: string, isError?: boolean) => void;
+  onEnterFocusMode?: () => void;
   onCollapse?: () => void;
   className?: string;
 }
@@ -40,8 +46,10 @@ export function CompactRemoteCard({
   status,
   selectedDevice,
   wsConnected,
+  wakeLock,
   onStatusUpdated,
   onToast,
+  onEnterFocusMode,
   onCollapse,
   className,
 }: CompactRemoteCardProps) {
@@ -77,6 +85,7 @@ export function CompactRemoteCard({
     key: string,
     fn: () => Promise<PlaybackStatus>
   ) => {
+    triggerHaptic(10);
     setBusyAction(key);
     try {
       const next = await fn();
@@ -116,19 +125,44 @@ export function CompactRemoteCard({
           </Badge>
         </div>
 
-        {onCollapse ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            className="size-7 shrink-0 rounded-lg text-muted-foreground hover:text-foreground"
-            onClick={onCollapse}
-            title="收起遥控器"
-            aria-label="收起遥控器"
-          >
-            <ChevronDown className="size-4" />
-          </Button>
-        ) : null}
+        <div className="flex shrink-0 items-center gap-1 select-none">
+          <WakeLockToggleButton
+            wakeLock={wakeLock}
+            onToast={onToast}
+            variant="compact-icon"
+          />
+
+          {onEnterFocusMode ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="size-7 shrink-0 rounded-lg text-muted-foreground hover:text-foreground"
+              onClick={() => {
+                triggerHaptic(8);
+                onEnterFocusMode();
+              }}
+              title="进入专注遥控模式"
+              aria-label="进入专注遥控模式"
+            >
+              <Maximize2 className="size-3.5" />
+            </Button>
+          ) : null}
+
+          {onCollapse ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="size-7 shrink-0 rounded-lg text-muted-foreground hover:text-foreground"
+              onClick={onCollapse}
+              title="收起遥控器"
+              aria-label="收起遥控器"
+            >
+              <ChevronDown className="size-4" />
+            </Button>
+          ) : null}
+        </div>
       </CardHeader>
 
       <CardContent className="flex flex-col gap-3 px-3.5 pt-3 pb-3.5">
@@ -170,7 +204,7 @@ export function CompactRemoteCard({
           ) : null}
         </div>
 
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-1.5 select-none">
           <Slider
             aria-label="播放进度"
             min={0}
@@ -198,7 +232,7 @@ export function CompactRemoteCard({
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-1.5">
+        <div className="flex items-center justify-between gap-1.5 select-none">
           <Button
             type="button"
             variant="secondary"
@@ -285,7 +319,7 @@ export function CompactRemoteCard({
           </Button>
         </div>
 
-        <div className="flex items-center gap-2 border-t border-border pt-2.5">
+        <div className="flex items-center gap-2 border-t border-border pt-2.5 select-none">
           <Button
             type="button"
             variant={muted ? "destructive" : "ghost"}

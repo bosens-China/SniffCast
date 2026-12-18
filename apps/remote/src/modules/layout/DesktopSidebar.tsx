@@ -10,6 +10,7 @@ import {
   History,
   Link2,
   Loader2,
+  Maximize2,
   Monitor,
   Moon,
   Power,
@@ -19,6 +20,9 @@ import {
 } from "lucide-react";
 import { Button } from "@sniffcast/ui/button";
 import { cn } from "@sniffcast/ui/utils";
+import { PwaInstallAction, WakeLockToggleButton } from "@/modules/player/PwaStatusBar";
+import type { PwaLifecycleState } from "@/modules/pwa/usePwaLifecycle";
+import type { ScreenWakeLockState } from "@/modules/pwa/useScreenWakeLock";
 import { DeviceInlineBar } from "./DeviceInlineBar";
 import type { RemoteSection } from "./types";
 
@@ -43,6 +47,10 @@ interface DesktopSidebarProps {
   onOpenSettings: () => void;
   onOpenPower: () => void;
   powerBadgeText?: string;
+  showFocusRemote: boolean;
+  onOpenFocusMode: () => void;
+  pwa: PwaLifecycleState;
+  wakeLock: ScreenWakeLockState;
   onToast: (message: string, isError?: boolean) => void;
 }
 
@@ -73,6 +81,10 @@ export function DesktopSidebar({
   onOpenSettings,
   onOpenPower,
   powerBadgeText,
+  showFocusRemote,
+  onOpenFocusMode,
+  pwa,
+  wakeLock,
   onToast,
 }: DesktopSidebarProps) {
   const navItems: Array<{
@@ -167,6 +179,34 @@ export function DesktopSidebar({
           onDevicesUpdated={onDevicesUpdated}
           onStatusUpdated={onStatusUpdated}
           onOpenDrawer={onOpenDeviceDrawer}
+          onToast={onToast}
+          variant="sidebar"
+        />
+
+        {showFocusRemote ? (
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            className="h-8 w-full justify-start gap-2 px-2.5 text-xs font-medium"
+            onClick={onOpenFocusMode}
+          >
+            <Maximize2 className="size-3.5" />
+            <span>专注遥控模式</span>
+          </Button>
+        ) : null}
+
+        <WakeLockToggleButton
+          wakeLock={wakeLock}
+          onToast={onToast}
+          variant="sidebar"
+        />
+
+        <PwaInstallAction
+          canInstall={pwa.canInstall}
+          isIos={pwa.isIos}
+          isStandalone={pwa.isStandalone}
+          onInstall={pwa.installApp}
           onToast={onToast}
           variant="sidebar"
         />

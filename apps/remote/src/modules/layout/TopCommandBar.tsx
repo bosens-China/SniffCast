@@ -7,10 +7,12 @@ import {
   type ThemeMode,
 } from "@sniffcast/shared";
 import {
+  ClipboardPaste,
   Compass,
   History,
   Link2,
   Loader2,
+  Maximize2,
   Monitor,
   Moon,
   Power,
@@ -24,6 +26,10 @@ import { Button } from "@sniffcast/ui/button";
 import { Input } from "@sniffcast/ui/input";
 import { cn } from "@sniffcast/ui/utils";
 import { classifySmartInput, normalizeDirectInput } from "@/modules/catalog/helpers";
+import { PwaInstallAction, WakeLockToggleButton } from "@/modules/player/PwaStatusBar";
+import { canReadClipboard, readClipboardText, triggerHaptic } from "@/modules/pwa/helpers";
+import type { PwaLifecycleState } from "@/modules/pwa/usePwaLifecycle";
+import type { ScreenWakeLockState } from "@/modules/pwa/useScreenWakeLock";
 import { DeviceInlineBar, DeviceManualConnectRow } from "./DeviceInlineBar";
 import type { RemoteSection } from "./types";
 
@@ -50,6 +56,10 @@ interface TopCommandBarProps {
   onOpenSettings: () => void;
   onOpenPower: () => void;
   powerPending: boolean;
+  showFocusRemote: boolean;
+  onOpenFocusMode: () => void;
+  pwa: PwaLifecycleState;
+  wakeLock: ScreenWakeLockState;
   onSearchCatalog: (query: string) => Promise<void>;
   onStartSniff: (url: string) => Promise<unknown>;
   onToast: (message: string, isError?: boolean) => void;
@@ -68,46 +78,58 @@ const THEME_ICON: Record<ThemeMode, typeof Sun> = {
   system: Monitor,
 };
 
-export function TopCommandBar({
-  activeSection,
-  onSelectSection,
-  wsConnected,
-  sniffActive,
-  historyCount,
-  submitting,
-  searching,
-  selectedDevice,
-  devicesConnected,
-  authStatus,
-  themeMode,
-  onChangeTheme,
-  onDevicesUpdated,
-  onStatusUpdated,
-  onOpenDeviceDrawer,
-  onOpenSettings,
-  onOpenPower,
-  powerPending,
-  onSearchCatalog,
-  onStartSniff,
-  onToast,
-  inputRef,
-}: TopCommandBarProps) {
+export function TopCommandBar(props: TopCommandBarProps) {
+  const {
+    activeSection, onSelectSection, wsConnected, sniffActive, historyCount,
+    submitting, searching, selectedDevice, devicesConnected, authStatus,
+    themeMode, onChangeTheme, onDevicesUpdated, onStatusUpdated,
+    onOpenDeviceDrawer, onOpenSettings, onOpenPower, powerPending,
+    showFocusRemote, onOpenFocusMode, pwa, wakeLock,
+    onSearchCatalog, onStartSniff, onToast, inputRef,
+  } = props;
   const [queryOrUrl, setQueryOrUrl] = useState("");
   const [deviceManualOpen, setDeviceManualOpen] = useState(false);
+  const [pasting, setPasting] = useState(false);
   const intent = classifySmartInput(queryOrUrl);
   const deviceReady = Boolean(selectedDevice && devicesConnected);
   const submitBusy = intent === "url" ? submitting : searching;
   const ThemeIcon = THEME_ICON[themeMode];
+  const clipboardSupported = canReadClipboard();
+  const showPasteButton = clipboardSupported && !queryOrUrl;
+
+  const submitValue = async (rawValue: string) => {
+    const nextIntent = classifySmartInput(rawValue);
+    if (nextIntent === "empty") return;
+    if (nextIntent === "url") {
+      if (submitting) return;
+      onSelectSection("sniff");
+      await onStartSniff(normalizeDirectInput(rawValue));
+      return;
+    }
+    if (searching) return;
+    onSelectSection("discover");
+    await onSearchCatalog(rawValue.trim());
+  };
 
   const handleSubmit = async () => {
     if (intent === "empty" || submitBusy) return;
-    if (intent === "url") {
-      onSelectSection("sniff");
-      await onStartSniff(normalizeDirectInput(queryOrUrl));
-      return;
+    await submitValue(queryOrUrl);
+  };
+
+  const handlePaste = async () => {
+    if (pasting) return;
+    setPasting(true);
+    try {
+      const text = (await readClipboardText()).trim();
+      if (!text) {
+        onToast("剪贴板为空或未授权读取，请长按输入框手动粘贴", true);
+        return;
+      }
+      setQueryOrUrl(text);
+      await submitValue(text);
+    } finally {
+      setPasting(false);
     }
-    onSelectSection("discover");
-    await onSearchCatalog(queryOrUrl.trim());
   };
 
   const actionLabel =
@@ -143,7 +165,7 @@ export function TopCommandBar({
   ];
 
   return (
-    <header className="sticky top-0 z-30 border-b border-border/80 bg-background/90 backdrop-blur-md">
+    <header className="sticky top-0 z-30 border-b border-border/80 bg-background/90 pt-[env(safe-area-inset-top)] backdrop-blur-md">
       <div className="flex flex-col gap-2.5 px-3 py-2.5 sm:px-5 lg:px-6 lg:py-3">
         <div className="flex items-center justify-between gap-2 lg:hidden">
           <div className="flex min-w-0 items-center gap-2">
@@ -203,6 +225,31 @@ export function TopCommandBar({
                 );
               })}
             </nav>
+
+            {showFocusRemote ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="size-8 text-muted-foreground hover:text-foreground"
+                onClick={() => { triggerHaptic(8); onOpenFocusMode(); }}
+                title="专注遥控模式"
+                aria-label="专注遥控模式"
+              >
+                <Maximize2 className="size-4" />
+              </Button>
+            ) : null}
+
+            <WakeLockToggleButton wakeLock={wakeLock} onToast={onToast} variant="icon" />
+
+            <PwaInstallAction
+              canInstall={pwa.canInstall}
+              isIos={pwa.isIos}
+              isStandalone={pwa.isStandalone}
+              onInstall={pwa.installApp}
+              onToast={onToast}
+              variant="topbar"
+            />
 
             <Button
               type="button"
@@ -278,7 +325,10 @@ export function TopCommandBar({
                 if (e.key === "Enter") void handleSubmit();
               }}
               placeholder="搜片名（如 沙丘），或粘贴网页视频 / YouTube / 磁力链接..."
-              className="h-9.5 pr-8 pl-9 text-xs sm:text-sm"
+              className={cn(
+                "h-9.5 pl-9 text-xs sm:text-sm",
+                showPasteButton ? "pr-16" : "pr-8"
+              )}
               aria-label="搜索片名或输入视频链接"
             />
             {queryOrUrl ? (
@@ -289,6 +339,18 @@ export function TopCommandBar({
                 aria-label="清空输入"
               >
                 <X className="size-3.5" />
+              </button>
+            ) : showPasteButton ? (
+              <button
+                type="button"
+                disabled={pasting}
+                onClick={() => void handlePaste()}
+                className="absolute right-1.5 inline-flex h-6.5 cursor-pointer items-center gap-1 rounded-md border border-border bg-secondary px-2 text-[11px] font-medium text-secondary-foreground transition-colors hover:bg-secondary/80 disabled:opacity-50"
+                title="从剪贴板粘贴并搜索或解析"
+                aria-label="粘贴"
+              >
+                <ClipboardPaste className="size-3" />
+                <span>粘贴</span>
               </button>
             ) : null}
           </div>

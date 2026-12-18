@@ -1,19 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type {
-  CatalogCard,
-  CatalogMagnetItem,
-  PlaybackStatus,
-  PowerStatus,
-} from "@sniffcast/shared";
+import type { CatalogCard, CatalogMagnetItem, PlaybackStatus, PowerStatus } from "@sniffcast/shared";
 import { cn } from "@sniffcast/ui/utils";
 import { CatalogDetailPanel } from "@/modules/catalog/CatalogDetailPanel";
 import { CatalogPosterWall } from "@/modules/catalog/CatalogPosterWall";
 import { CatalogSearchResults } from "@/modules/catalog/CatalogSearchResults";
 import { useRemoteCatalog } from "@/modules/catalog/useRemoteCatalog";
-import {
-  ContinueWatchingSection,
-  HistoryPageSection,
-} from "@/modules/components/HistorySections";
+import { ContinueWatchingSection, HistoryPageSection } from "@/modules/components/HistorySections";
 import { RemoteToast } from "@/modules/components/RemoteToast";
 import { CapabilitiesDialog } from "@/modules/dialogs/CapabilitiesDialog";
 import { DeviceManagementSheet } from "@/modules/dialogs/DeviceManagementSheet";
@@ -27,11 +19,13 @@ import { DesktopSidebar } from "@/modules/layout/DesktopSidebar";
 import { MobileBottomNav } from "@/modules/layout/MobileBottomNav";
 import { TopCommandBar } from "@/modules/layout/TopCommandBar";
 import type { RemoteSection } from "@/modules/layout/types";
-import { MobileRemoteDock } from "@/modules/player/MobileRemoteDock";
+import { PwaStatusBar } from "@/modules/player/PwaStatusBar";
 import { formatCountdown } from "@/modules/power/helpers";
 import { HostPowerDialog } from "@/modules/power/HostPowerDialog";
 import { PowerCountdownBanner } from "@/modules/power/PowerCountdownBanner";
 import { useHostPower } from "@/modules/power/useHostPower";
+import { RemotePlaybackLayer } from "@/modules/pwa/RemotePlaybackLayer";
+import { useRemotePwa } from "@/modules/pwa/useRemotePwa";
 import { hasActivePlayback, isSniffJobActive } from "@/modules/sniff/helpers";
 import { SniffWorkspace } from "@/modules/sniff/SniffWorkspace";
 
@@ -66,30 +60,24 @@ export function RemoteApp() {
     showToast,
   });
 
-  const handleCastSuccess = useCallback(
-    (nextStatus: PlaybackStatus) => {
-      gateway.applyPlaybackStatus(nextStatus);
-      setHasCastOnce(true);
-      setRemoteOverlayOpen(true);
-      void gateway.loadHistory();
-    },
-    [gateway]
-  );
+  const handleCastSuccess = useCallback((nextStatus: PlaybackStatus) => {
+    gateway.applyPlaybackStatus(nextStatus);
+    setHasCastOnce(true);
+    setRemoteOverlayOpen(true);
+    void gateway.loadHistory();
+  }, [gateway]);
 
   const handleRequireDevice = useCallback(() => {
     showToast("请先选择一台投屏设备", true);
     setDevicesOpen(true);
   }, [showToast]);
 
-  const handleSniffOnline = useCallback(
-    (card: CatalogCard) => {
-      setPreferredTitle(card.title);
-      setPreferredPoster(card.poster_url || "");
-      setActiveSection("sniff");
-      void gateway.startSniff(card.detail_url);
-    },
-    [gateway]
-  );
+  const handleSniffOnline = useCallback((card: CatalogCard) => {
+    setPreferredTitle(card.title);
+    setPreferredPoster(card.poster_url || "");
+    setActiveSection("sniff");
+    void gateway.startSniff(card.detail_url);
+  }, [gateway]);
 
   const { ensureReady: ensureTorrServer } = torrGate;
   const handleSelectMagnet = useCallback(
@@ -105,17 +93,14 @@ export function RemoteApp() {
     [ensureTorrServer, gateway]
   );
 
-  const handleStartDirectSniff = useCallback(
-    (url: string, forceBrowser?: boolean) => {
-      if (!forceBrowser) {
-        setPreferredTitle("");
-        setPreferredPoster("");
-      }
-      setActiveSection("sniff");
-      return gateway.startSniff(url, forceBrowser);
-    },
-    [gateway]
-  );
+  const handleStartDirectSniff = useCallback((url: string, forceBrowser?: boolean) => {
+    if (!forceBrowser) {
+      setPreferredTitle("");
+      setPreferredPoster("");
+    }
+    setActiveSection("sniff");
+    return gateway.startSniff(url, forceBrowser);
+  }, [gateway]);
 
   const handleClearJob = useCallback(() => {
     setPreferredTitle("");
@@ -123,15 +108,10 @@ export function RemoteApp() {
     gateway.clearActiveJob();
   }, [gateway]);
 
-  const handleSelectSection = useCallback(
-    (section: RemoteSection) => {
-      if (section === "discover" && activeSection === "discover") {
-        catalog.backToFeed();
-      }
-      setActiveSection(section);
-    },
-    [activeSection, catalog]
-  );
+  const handleSelectSection = useCallback((section: RemoteSection) => {
+    if (section === "discover" && activeSection === "discover") catalog.backToFeed();
+    setActiveSection(section);
+  }, [activeSection, catalog]);
 
   const handleFocusCommandInput = useCallback(() => {
     commandInputRef.current?.focus();
@@ -143,12 +123,50 @@ export function RemoteApp() {
     catalog.refreshAfterConfigSave();
   }, [gateway, catalog]);
 
-  const showMobileDock = hasActivePlayback(gateway.status) || hasCastOnce;
-  const sniffActive =
-    gateway.submittingJob || isSniffJobActive(gateway.activeJob?.status);
-  const powerBadgeText = power.pending
-    ? formatCountdown(power.remainingSeconds)
-    : undefined;
+  const openDevices = useCallback(() => setDevicesOpen(true), []);
+  const openSettings = useCallback(() => setSettingsOpen(true), []);
+  const openRemoteMini = useCallback(() => setRemoteOverlayOpen(true), []);
+  const closeRemoteMini = useCallback(() => setRemoteOverlayOpen(false), []);
+  const handleRetryConnection = useCallback(() => {
+    gateway.reconnectNow();
+  }, [gateway]);
+
+  const { pwa, wakeLock, focusModeOpen, enterFocusMode, exitFocusMode } = useRemotePwa({
+    onSelectSection: setActiveSection,
+    onStartSniff: handleStartDirectSniff,
+    onSearchCatalog: catalog.searchCatalog,
+    onCloseMiniOverlay: closeRemoteMini,
+  });
+
+  const activePlayback = hasActivePlayback(gateway.status);
+  const showMobileDock = (activePlayback || hasCastOnce) && !focusModeOpen;
+  const showFocusRemote =
+    activePlayback || hasCastOnce || Boolean(gateway.selectedDevice && gateway.devicesConnected);
+  const sniffActive = gateway.submittingJob || isSniffJobActive(gateway.activeJob?.status);
+  const powerBadgeText = power.pending ? formatCountdown(power.remainingSeconds) : undefined;
+
+  const sharedNavProps = {
+    activeSection,
+    onSelectSection: handleSelectSection,
+    wsConnected: gateway.wsConnected,
+    sniffActive,
+    historyCount: gateway.history.length,
+    selectedDevice: gateway.selectedDevice,
+    devicesConnected: gateway.devicesConnected,
+    authStatus: gateway.authStatus,
+    themeMode,
+    onChangeTheme: setTheme,
+    onDevicesUpdated: gateway.updateDevicesState,
+    onStatusUpdated: gateway.applyPlaybackStatus,
+    onOpenDeviceDrawer: openDevices,
+    onOpenSettings: openSettings,
+    onOpenPower: power.openDialog,
+    showFocusRemote,
+    onOpenFocusMode: enterFocusMode,
+    pwa,
+    wakeLock,
+    onToast: showToast,
+  };
 
   const discoverContent =
     catalog.view === "detail" ? (
@@ -165,7 +183,7 @@ export function RemoteApp() {
         onSniffOnline={handleSniffOnline}
         onSelectMagnet={handleSelectMagnet}
         onInstallTorrServer={torrGate.openManualInstall}
-        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenSettings={openSettings}
       />
     ) : catalog.view === "search" ? (
       <CatalogSearchResults
@@ -177,7 +195,7 @@ export function RemoteApp() {
         onBackToFeed={catalog.backToFeed}
         onSelectItem={(card) => void catalog.openItem(card)}
         onQuickPlayOnline={handleSniffOnline}
-        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenSettings={openSettings}
       />
     ) : (
       <div className="flex flex-col gap-5">
@@ -193,9 +211,8 @@ export function RemoteApp() {
           onRefresh={catalog.refreshActiveFeed}
           onGoToPage={catalog.goToFeedPage}
           onSelectItem={(card) => void catalog.openItem(card)}
-          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenSettings={openSettings}
         />
-
         {gateway.history.length > 0 ? (
           <ContinueWatchingSection
             items={gateway.history}
@@ -211,49 +228,16 @@ export function RemoteApp() {
 
   return (
     <div className="flex min-h-dvh bg-background text-foreground">
-      <DesktopSidebar
-        activeSection={activeSection}
-        onSelectSection={handleSelectSection}
-        wsConnected={gateway.wsConnected}
-        sniffActive={sniffActive}
-        historyCount={gateway.history.length}
-        selectedDevice={gateway.selectedDevice}
-        devicesConnected={gateway.devicesConnected}
-        authStatus={gateway.authStatus}
-        themeMode={themeMode}
-        onChangeTheme={setTheme}
-        onDevicesUpdated={gateway.updateDevicesState}
-        onStatusUpdated={gateway.applyPlaybackStatus}
-        onOpenDeviceDrawer={() => setDevicesOpen(true)}
-        onOpenSettings={() => setSettingsOpen(true)}
-        onOpenPower={power.openDialog}
-        powerBadgeText={powerBadgeText}
-        onToast={showToast}
-      />
+      <DesktopSidebar {...sharedNavProps} powerBadgeText={powerBadgeText} />
 
       <div className="flex min-w-0 flex-1 flex-col">
         <TopCommandBar
-          activeSection={activeSection}
-          onSelectSection={handleSelectSection}
-          wsConnected={gateway.wsConnected}
-          sniffActive={sniffActive}
-          historyCount={gateway.history.length}
+          {...sharedNavProps}
           submitting={gateway.submittingJob}
           searching={catalog.searchLoading}
-          selectedDevice={gateway.selectedDevice}
-          devicesConnected={gateway.devicesConnected}
-          authStatus={gateway.authStatus}
-          themeMode={themeMode}
-          onChangeTheme={setTheme}
-          onDevicesUpdated={gateway.updateDevicesState}
-          onStatusUpdated={gateway.applyPlaybackStatus}
-          onOpenDeviceDrawer={() => setDevicesOpen(true)}
-          onOpenSettings={() => setSettingsOpen(true)}
-          onOpenPower={power.openDialog}
           powerPending={Boolean(power.pending)}
           onSearchCatalog={catalog.searchCatalog}
           onStartSniff={handleStartDirectSniff}
-          onToast={showToast}
           inputRef={commandInputRef}
         />
 
@@ -265,6 +249,13 @@ export function RemoteApp() {
               : "pb-20 md:pb-8"
           )}
         >
+          <PwaStatusBar
+            wsConnected={gateway.wsConnected}
+            updateAvailable={pwa.updateAvailable}
+            onApplyUpdate={pwa.applyUpdate}
+            onDismissUpdate={pwa.dismissUpdate}
+            onRetryConnection={handleRetryConnection}
+          />
           <PowerCountdownBanner
             pending={power.pending}
             remainingSeconds={power.remainingSeconds}
@@ -296,7 +287,7 @@ export function RemoteApp() {
               onCompleteAuth={gateway.completeAuth}
               onRequireDevice={handleRequireDevice}
               onCastSuccess={handleCastSuccess}
-              onOpenRemote={() => setRemoteOverlayOpen(true)}
+              onOpenRemote={openRemoteMini}
               onToast={showToast}
             />
           ) : (
@@ -318,14 +309,23 @@ export function RemoteApp() {
         historyCount={gateway.history.length}
       />
 
-      <MobileRemoteDock
-        visible={showMobileDock}
-        expanded={remoteOverlayOpen}
+      <RemotePlaybackLayer
+        showDock={showMobileDock}
+        miniExpanded={remoteOverlayOpen}
+        focusModeOpen={focusModeOpen}
         status={gateway.status}
         selectedDevice={gateway.selectedDevice}
         wsConnected={gateway.wsConnected}
-        onExpand={() => setRemoteOverlayOpen(true)}
-        onCollapse={() => setRemoteOverlayOpen(false)}
+        wakeLock={wakeLock}
+        powerPending={power.pending}
+        powerRemainingSeconds={power.remainingSeconds}
+        onExpandMini={openRemoteMini}
+        onCollapseMini={closeRemoteMini}
+        onEnterFocusMode={enterFocusMode}
+        onExitFocusMode={exitFocusMode}
+        onOpenPower={power.openDialog}
+        onOpenDevices={openDevices}
+        onRetryConnection={handleRetryConnection}
         onStatusUpdated={gateway.applyPlaybackStatus}
         onToast={showToast}
       />
