@@ -1,0 +1,61 @@
+# SniffCast 局域网域名自动 HTTPS 配置（支持 Caddy DNS-01 自动续签 & acme.sh/外部证书挂载）
+# 通过环境变量 SNIFFCAST_DNS_PROVIDER 切换证书模式（默认 cloudflare）：
+# - cloudflare   -> 设置 SNIFFCAST_DNS_API_TOKEN（Cloudflare Zone:DNS:Edit Token）
+# - alidns       -> 设置 SNIFFCAST_DNS_API_ID / SNIFFCAST_DNS_API_SECRET（阿里云 AccessKey）
+# - tencentcloud -> 设置 SNIFFCAST_DNS_API_ID / SNIFFCAST_DNS_API_SECRET（腾讯云 SecretId / SecretKey）
+# - dnspod       -> 设置 SNIFFCAST_DNS_API_TOKEN（旧版 DNSPod Token，格式为 ID,Token）
+# - certfile     -> 挂载由内置 acme-https（如京东云 dns_jd）或 Lucky 签发的 fullchain.pem + privkey.pem
+
+{
+	# 仅在 Docker 内网开放 Admin API 供 acme-https 续签后热重载证书（Compose 不映射 2019 端口到宿主机）
+	admin 0.0.0.0:2019 {
+		origins caddy-https:2019 http://caddy-https:2019 localhost:2019 127.0.0.1:2019
+	}
+}
+
+(dns_cloudflare) {
+	tls {
+		dns cloudflare {env.SNIFFCAST_DNS_API_TOKEN}
+		resolvers 1.1.1.1 223.5.5.5
+	}
+}
+
+(dns_alidns) {
+	tls {
+		dns alidns {
+			access_key_id {env.SNIFFCAST_DNS_API_ID}
+			access_key_secret {env.SNIFFCAST_DNS_API_SECRET}
+		}
+		resolvers 223.5.5.5 119.29.29.29
+	}
+}
+
+(dns_tencentcloud) {
+	tls {
+		dns tencentcloud {
+			secret_id {env.SNIFFCAST_DNS_API_ID}
+			secret_key {env.SNIFFCAST_DNS_API_SECRET}
+		}
+		resolvers 119.29.29.29 223.5.5.5
+	}
+}
+
+(dns_dnspod) {
+	tls {
+		dns dnspod {env.SNIFFCAST_DNS_API_TOKEN}
+		resolvers 119.29.29.29 223.5.5.5
+	}
+}
+
+(dns_certfile) {
+	tls {$SNIFFCAST_TLS_CERT_FILE:/certs/fullchain.pem} {$SNIFFCAST_TLS_KEY_FILE:/certs/privkey.pem}
+}
+
+{$SNIFFCAST_HTTPS_DOMAIN} {
+	import dns_{$SNIFFCAST_DNS_PROVIDER:cloudflare}
+
+	# 反代至 Nginx（保留 WebSocket 长连接与 HLS/流媒体无缓冲直出）
+	reverse_proxy {$SNIFFCAST_HTTPS_UPSTREAM:web:80} {
+		flush_interval -1
+	}
+}

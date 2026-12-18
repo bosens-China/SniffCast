@@ -1,0 +1,3 @@
+*.sh text eol=lf
+docker/Caddyfile.https text eol=lf
+docker/nginx.conf.template text eol=lf

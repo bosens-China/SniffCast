@@ -1,0 +1,148 @@
+# Windows Docker Desktop 单文件完整编排（gateway + web + acme-https + caddy-https）
+# 使用方式：在 .env 填写 SNIFFCAST_LAN_IP、SNIFFCAST_HTTPS_DOMAIN 与 DNS 凭据后运行：
+#   docker compose -f docker-compose.win.yml up -d --build
+# 说明：
+# - 针对 Windows Docker Desktop 使用 bridge 网络与显式端口映射（不依赖 Linux host 网络）
+# - 默认启用零手工 acme-https（京东云 dns_jd）+ 官方轻量 Caddy（target=runtime-none，免 xcaddy 编译）；
+#   如需切换 Cloudflare / 阿里云 / 腾讯云原生插件，在 .env 设置 SNIFFCAST_CADDY_TARGET=runtime、
+#   SNIFFCAST_CADDY_DNS_MODULE、SNIFFCAST_DNS_PROVIDER，并设 SNIFFCAST_ACME_DNS_PLUGIN=none（或留空）。
+
+services:
+  gateway:
+    build:
+      context: .
+      dockerfile: docker/gateway.Dockerfile
+    container_name: sniffcast-gateway
+    restart: unless-stopped
+    ports:
+      - "${SNIFFCAST_GATEWAY_PORT:-8000}:8000"
+      - "${SNIFFCAST_TORRSERVER_PORT:-8090}:8090"
+    shm_size: "512mb"
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      SNIFFCAST_LAN_IP: ${SNIFFCAST_LAN_IP:-}
+      HTTP_PROXY: ${HTTP_PROXY:-}
+      HTTPS_PROXY: ${HTTPS_PROXY:-}
+      NO_PROXY: ${NO_PROXY:-localhost,127.0.0.1,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12},gateway,web,caddy-https
+    volumes:
+      - ./data:/app/apps/gateway/data
+      - ./bin:/app/apps/gateway/bin
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  web:
+    build:
+      context: .
+      dockerfile: docker/web.Dockerfile
+    container_name: sniffcast-web
+    restart: unless-stopped
+    depends_on:
+      - gateway
+    ports:
+      - "${SNIFFCAST_WEB_PORT:-8080}:80"
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      UPSTREAM_GATEWAY: ${SNIFFCAST_GATEWAY_UPSTREAM:-gateway:8000}
+      NGINX_ENVSUBST_FILTER: UPSTREAM_GATEWAY
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  acme-https:
+    image: neilpang/acme.sh:latest
+    container_name: sniffcast-acme-https
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "/acme-entrypoint.sh"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      SNIFFCAST_HTTPS_DOMAIN: ${SNIFFCAST_HTTPS_DOMAIN:-}
+      SNIFFCAST_DNS_PROVIDER: ${SNIFFCAST_DNS_PROVIDER:-certfile}
+      SNIFFCAST_ACME_DNS_PLUGIN: ${SNIFFCAST_ACME_DNS_PLUGIN-dns_jd}
+      SNIFFCAST_ACME_EMAIL: ${SNIFFCAST_ACME_EMAIL:-}
+      SNIFFCAST_TLS_CERT_FILE: ${SNIFFCAST_TLS_CERT_FILE:-/certs/fullchain.pem}
+      SNIFFCAST_TLS_KEY_FILE: ${SNIFFCAST_TLS_KEY_FILE:-/certs/privkey.pem}
+      JD_ACCESS_KEY_ID: ${JD_ACCESS_KEY_ID:-}
+      JD_ACCESS_KEY_SECRET: ${JD_ACCESS_KEY_SECRET:-}
+      JD_REGION: ${JD_REGION:-cn-north-1}
+      HTTP_PROXY: ${HTTP_PROXY:-}
+      HTTPS_PROXY: ${HTTPS_PROXY:-}
+      NO_PROXY: ${NO_PROXY:-localhost,127.0.0.1,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12},caddy-https,web,gateway
+    volumes:
+      - ./docker/acme/entrypoint.sh:/acme-entrypoint.sh:ro
+      - ./docker/Caddyfile.https:/etc/caddy/Caddyfile:ro
+      - ${SNIFFCAST_CERTS_DIR:-./data/certs}:/certs
+      - acme_data:/acme.sh
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  caddy-https:
+    build:
+      context: .
+      dockerfile: docker/https.Dockerfile
+      target: ${SNIFFCAST_CADDY_TARGET:-runtime-none}
+      args:
+        SNIFFCAST_CADDY_DNS_MODULE: ${SNIFFCAST_CADDY_DNS_MODULE:-none}
+    container_name: sniffcast-caddy-https
+    restart: unless-stopped
+    depends_on:
+      - web
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        trap 'exit 0' TERM INT
+        if [ "$${SNIFFCAST_DNS_PROVIDER:-certfile}" = "certfile" ]; then
+          cert="$${SNIFFCAST_TLS_CERT_FILE:-/certs/fullchain.pem}"
+          key="$${SNIFFCAST_TLS_KEY_FILE:-/certs/privkey.pem}"
+          if [ ! -s "$$cert" ] || [ ! -s "$$key" ]; then
+            echo "[caddy-https] Waiting for TLS certificate files ($$cert, $$key)..."
+            while [ ! -s "$$cert" ] || [ ! -s "$$key" ]; do
+              sleep 2 &
+              wait $$!
+            done
+            echo "[caddy-https] Certificate files detected, starting Caddy."
+          fi
+        fi
+        exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
+    ports:
+      - "${SNIFFCAST_HTTPS_PORT:-443}:443"
+      - "${SNIFFCAST_HTTPS_PORT:-443}:443/udp"
+      - "${SNIFFCAST_HTTP_REDIRECT_PORT:-80}:80"
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      SNIFFCAST_HTTPS_DOMAIN: ${SNIFFCAST_HTTPS_DOMAIN:-}
+      SNIFFCAST_DNS_PROVIDER: ${SNIFFCAST_DNS_PROVIDER:-certfile}
+      SNIFFCAST_DNS_API_TOKEN: ${SNIFFCAST_DNS_API_TOKEN:-}
+      SNIFFCAST_DNS_API_ID: ${SNIFFCAST_DNS_API_ID:-}
+      SNIFFCAST_DNS_API_SECRET: ${SNIFFCAST_DNS_API_SECRET:-}
+      SNIFFCAST_TLS_CERT_FILE: ${SNIFFCAST_TLS_CERT_FILE:-/certs/fullchain.pem}
+      SNIFFCAST_TLS_KEY_FILE: ${SNIFFCAST_TLS_KEY_FILE:-/certs/privkey.pem}
+      SNIFFCAST_HTTPS_UPSTREAM: ${SNIFFCAST_HTTPS_UPSTREAM:-web:80}
+      HTTP_PROXY: ${HTTP_PROXY:-}
+      HTTPS_PROXY: ${HTTPS_PROXY:-}
+      NO_PROXY: ${NO_PROXY:-localhost,127.0.0.1,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12},web,gateway
+    volumes:
+      - ./docker/Caddyfile.https:/etc/caddy/Caddyfile:ro
+      - ${SNIFFCAST_CERTS_DIR:-./data/certs}:/certs:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  acme_data:
+  caddy_data:
+  caddy_config:
