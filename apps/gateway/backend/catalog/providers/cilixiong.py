@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import html
+import json
 import logging
 import math
 import re
+from dataclasses import dataclass, field
+from typing import Any
 from urllib.parse import urljoin
 
 from backend.catalog.models import CatalogCard, CatalogMagnetItem, CatalogMediaKind, proxy_poster_url
@@ -31,11 +34,42 @@ _MAGNET_ANCHOR_RE = re.compile(
 )
 _SIZE_BRACKET_RE = re.compile(r"[\[\(（]\s*(\d+(?:\.\d+)?\s*(?:TB|GB|MB|G|M))\s*[\]\)）]", re.I)
 _SIZE_INLINE_RE = re.compile(r"\b(\d+(?:\.\d+)?\s*(?:TB|GB|MB))\b", re.I)
+_HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
 _TAG_STRIP_RE = re.compile(r"<[^>]+>")
+_JSON_LD_RE = re.compile(
+    r'<script\b[^>]*type=["\']application/ld\+json["\'][^>]*>(.*?)</script>',
+    re.S | re.I,
+)
+_META_DESC_RE = re.compile(
+    r'<meta\b[^>]*name=["\']description["\'][^>]*content=["\']([^"\']+)["\']'
+    r'|<meta\b[^>]*content=["\']([^"\']+)["\'][^>]*name=["\']description["\']',
+    re.S | re.I,
+)
+_LINE_BREAK_RE = re.compile(r"(?:<br\s*/?>|</p>|</li>|</div>|\r?\n)+", re.I)
+_CAST_SPLIT_RE = re.compile(r"[/、,，]+")
+_BOILERPLATE_BLOCK_RE = re.compile(
+    r"<(?:script|style|nav|header|footer)\b[^>]*>.*?</(?:script|style|nav|header|footer)>",
+    re.S | re.I,
+)
+
+
+@dataclass(frozen=True)
+class CilixiongDetailMetadata:
+    synopsis: str = ""
+    release_date: str = ""
+    aliases: str = ""
+    cast: list[str] = field(default_factory=list)
+    tags: list[str] = field(default_factory=list)
 
 
 def _clean_text(raw: str) -> str:
-    return re.sub(r"\s+", " ", html.unescape(_TAG_STRIP_RE.sub("", raw or ""))).strip()
+    text = html.unescape(raw or "")
+    text = _HTML_COMMENT_RE.sub(" ", text)
+    text = _TAG_STRIP_RE.sub(" ", text)
+    text = html.unescape(text)
+    text = _HTML_COMMENT_RE.sub(" ", text)
+    text = _TAG_STRIP_RE.sub(" ", text)
+    return re.sub(r"\s+", " ", text).strip()
 
 
 def _extract_size_label(text: str) -> str:
@@ -215,6 +249,117 @@ async def search_cilixiong(base_url: str, query: str, *, limit: int = 20) -> lis
     )
     cards, _ = parse_cilixiong_cards_html(page_html, base_url, limit=limit)
     return cards
+
+
+def _iter_json_ld_objects(page_html: str) -> list[dict[str, Any]]:
+    objects: list[dict[str, Any]] = []
+    for match in _JSON_LD_RE.finditer(page_html):
+        raw = match.group(1).strip()
+        if not raw:
+            continue
+        try:
+            parsed = json.loads(raw)
+        except Exception:
+            continue
+        queue: list[Any] = parsed if isinstance(parsed, list) else [parsed]
+        while queue:
+            node = queue.pop(0)
+            if not isinstance(node, dict):
+                continue
+            objects.append(node)
+            graph = node.get("@graph")
+            if isinstance(graph, list):
+                queue.extend(graph)
+    return objects
+
+
+def _extract_labeled_fields(page_html: str) -> tuple[str, str, list[str]]:
+    release_date = ""
+    aliases = ""
+    cast: list[str] = []
+    for chunk in _LINE_BREAK_RE.split(page_html):
+        line = _clean_text(chunk)
+        if not line:
+            continue
+        if not release_date:
+            m_rel = re.search(r"(?:上映日期|首播)[：:]\s*([^\n]{2,60})", line)
+            if m_rel:
+                release_date = m_rel.group(1).strip()
+        if not aliases:
+            m_alias = re.search(r"又名[：:]\s*([^\n]{1,120})", line)
+            if m_alias:
+                aliases = m_alias.group(1).strip()
+        if not cast:
+            m_cast = re.search(r"主演[：:]\s*([^\n]{1,240})", line)
+            if m_cast:
+                seen: set[str] = set()
+                for part in _CAST_SPLIT_RE.split(m_cast.group(1)):
+                    name = part.strip()
+                    if name and name not in seen:
+                        seen.add(name)
+                        cast.append(name)
+                    if len(cast) >= 6:
+                        break
+    return release_date, aliases, cast
+
+
+def parse_cilixiong_detail_html(page_html: str) -> tuple[list[CatalogMagnetItem], CilixiongDetailMetadata]:
+    """Parse magnet links and structured movie metadata (JSON-LD + labeled fields) from Cilixiong detail HTML."""
+    magnets = parse_cilixiong_detail_magnets_html(page_html)
+    synopsis = ""
+    json_ld_date = ""
+    json_ld_cast: list[str] = []
+
+    for obj in _iter_json_ld_objects(page_html):
+        obj_type = str(obj.get("@type") or "").lower()
+        if obj_type and obj_type not in ("movie", "tvseries", "article", "creativework", "videoobject"):
+            continue
+        desc = _clean_text(str(obj.get("description") or ""))
+        if len(desc) > len(synopsis):
+            synopsis = desc
+        if not json_ld_date and obj.get("datePublished"):
+            raw_date = _clean_text(str(obj.get("datePublished") or ""))
+            if raw_date:
+                json_ld_date = raw_date[:10] if "T" in raw_date else raw_date
+        if not json_ld_cast and isinstance(obj.get("actor"), list):
+            for actor in obj["actor"]:
+                raw_name = (actor.get("name") if isinstance(actor, dict) else actor) or ""
+                name = _clean_text(str(raw_name))
+                if name and name not in json_ld_cast:
+                    json_ld_cast.append(name)
+                if len(json_ld_cast) >= 6:
+                    break
+
+    if not synopsis:
+        meta_m = _META_DESC_RE.search(page_html)
+        if meta_m:
+            synopsis = _clean_text(meta_m.group(1) or meta_m.group(2) or "")
+
+    content_html = _BOILERPLATE_BLOCK_RE.sub(" ", page_html)
+    html_date, aliases, html_cast = _extract_labeled_fields(content_html)
+    release_date = html_date or json_ld_date
+    cast = html_cast or json_ld_cast
+
+    tags: list[str] = []
+    if re.search(r"豆瓣(?:电影)?\s*Top\s*250", content_html, re.I):
+        tags.append("豆瓣电影Top250")
+    if re.search(r"IMDB\s*Top\s*250", content_html, re.I):
+        tags.append("IMDB Top250")
+
+    return magnets, CilixiongDetailMetadata(
+        synopsis=synopsis,
+        release_date=release_date,
+        aliases=aliases,
+        cast=cast,
+        tags=tags,
+    )
+
+
+async def fetch_cilixiong_detail(
+    detail_url: str, base_url: str
+) -> tuple[list[CatalogMagnetItem], CilixiongDetailMetadata]:
+    page_html = await fetch_html(detail_url, headers={"Referer": f"{base_url}/"})
+    return parse_cilixiong_detail_html(page_html)
 
 
 async def fetch_cilixiong_detail_magnets(detail_url: str, base_url: str) -> list[CatalogMagnetItem]:

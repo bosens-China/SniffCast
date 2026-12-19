@@ -10,6 +10,8 @@ from backend.catalog.models import (
     CatalogFeedKind,
     CatalogFeedResponse,
     CatalogSearchResponse,
+    CatalogWatchedProgress,
+    CatalogWatchedRequest,
 )
 from backend.catalog.service import catalog_service
 from backend.sniff.models import SsrfBlockedError
@@ -60,6 +62,19 @@ async def resolve_catalog_item(
         )
     except SsrfBlockedError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/watched", response_model=CatalogWatchedProgress)
+async def mark_catalog_episode_watched(req: CatalogWatchedRequest) -> CatalogWatchedProgress:
+    try:
+        return catalog_service.mark_episode_watched(
+            series_key=req.series_key,
+            episode_url=req.episode_url,
+            episode_label=req.episode_label,
+            watched=req.watched,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

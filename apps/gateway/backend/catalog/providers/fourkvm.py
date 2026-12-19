@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import html
+from html.parser import HTMLParser
 import re
 from urllib.parse import urljoin
 
-from backend.catalog.models import CatalogCard, CatalogMediaKind, proxy_poster_url
+from backend.catalog.models import CatalogCard, CatalogEpisodeItem, CatalogMediaKind, proxy_poster_url
 from backend.catalog.providers.http import fetch_html
 
 _ANCHOR_PLAY_RE = re.compile(
@@ -22,35 +23,49 @@ _YEAR_RE = re.compile(r">\s*((?:19|20)\d{2})\s*<")
 _EPISODE_RE = re.compile(r">\s*((?:更新至|全|第)\s*\d+\s*(?:集|期)[^<]{0,10}|HD|TC|BD|4K|超清|高清)\s*<", re.I)
 _VIP_RE = re.compile(r">\s*VIP\s*<", re.I)
 _TAG_STRIP_RE = re.compile(r"<[^>]+>")
+_PLAY_PATH_RE = re.compile(r"(?:https?://[^/]+)?(/play/([A-Za-z0-9_-]+))", re.I)
+_IS_EP_ACTIVE_RE = re.compile(r"isEpisodeActive\(\s*(\d+)\s*,\s*(\d+)\s*\)", re.I)
+_EP_NUM_RE = re.compile(r"(\d+)")
 
 
 def _clean_text(raw: str) -> str:
     return re.sub(r"\s+", " ", html.unescape(_TAG_STRIP_RE.sub("", raw or ""))).strip()
 
 
-def _extract_poster(block: str, base_url: str) -> tuple[str, str]:
-    img_match = _IMG_TAG_RE.search(block)
-    if not img_match:
-        return "", ""
-    tag = img_match.group(0)
-    alt_m = _ATTR_ALT_RE.search(tag)
-    alt = _clean_text(alt_m.group(1)) if alt_m else ""
+def _is_usable_poster_src(candidate: str) -> bool:
+    lower = candidate.lower()
+    if not lower or "placeholder" in lower:
+        return False
+    path_only = lower.split("?", 1)[0].split("#", 1)[0]
+    if "/numbers/" in path_only or path_only.endswith(".svg"):
+        return False
+    return True
 
-    raw_src = ""
-    for pattern in (_ATTR_DATA_SRC_RE, _ATTR_SRC_RE):
-        src_m = pattern.search(tag)
-        if src_m:
-            candidate = html.unescape(src_m.group(1)).strip()
-            if candidate and "placeholder" not in candidate.lower():
-                raw_src = candidate
-                break
-    if not raw_src:
-        return "", alt
-    if raw_src.startswith("//"):
-        raw_src = f"https:{raw_src}"
-    elif raw_src.startswith("/"):
-        raw_src = urljoin(f"{base_url}/", raw_src)
-    return proxy_poster_url(raw_src), alt
+
+def _extract_poster(block: str, base_url: str) -> tuple[str, str]:
+    first_alt = ""
+    for img_match in _IMG_TAG_RE.finditer(block):
+        tag = img_match.group(0)
+        alt_m = _ATTR_ALT_RE.search(tag)
+        alt = _clean_text(alt_m.group(1)) if alt_m else ""
+        if alt and not first_alt:
+            first_alt = alt
+
+        raw_src = ""
+        for pattern in (_ATTR_DATA_SRC_RE, _ATTR_SRC_RE):
+            src_m = pattern.search(tag)
+            if src_m:
+                candidate = html.unescape(src_m.group(1)).strip()
+                if _is_usable_poster_src(candidate):
+                    raw_src = candidate
+                    break
+        if raw_src:
+            if raw_src.startswith("//"):
+                raw_src = f"https:{raw_src}"
+            elif raw_src.startswith("/"):
+                raw_src = urljoin(f"{base_url}/", raw_src)
+            return proxy_poster_url(raw_src), (alt or first_alt)
+    return "", first_alt
 
 
 def _parse_cards_from_html(
@@ -129,6 +144,104 @@ def parse_4kvm_hot_html(page_html: str, base_url: str, *, limit: int = 50) -> li
 def parse_4kvm_search_html(page_html: str, base_url: str, *, limit: int = 20) -> list[CatalogCard]:
     """Extract search result cards from 4kvm's /search?q=... HTML."""
     return _parse_cards_from_html(page_html, base_url, limit=limit)
+
+
+class _FourKvmDetailParser(HTMLParser):
+    """HTML5-safe parser for 4kvm detail pages (handles Alpine.js `=>` in attributes)."""
+
+    def __init__(self, base_url: str) -> None:
+        super().__init__(convert_charrefs=True)
+        self._base_url = base_url
+        self.synopsis = ""
+        self.episodes: list[CatalogEpisodeItem] = []
+        self._seen_urls: set[str] = set()
+        self._active_ep: tuple[str, str, int, int] | None = None
+        self._label_parts: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        tag_lower = tag.lower()
+        if tag_lower == "meta" and not self.synopsis:
+            attr_map = {k.lower(): (v or "") for k, v in attrs}
+            if attr_map.get("name", "").strip().lower() == "description":
+                self.synopsis = _clean_text(attr_map.get("content", ""))
+            return
+        if tag_lower != "a":
+            return
+
+        class_val = ""
+        href_val = ""
+        season = 1
+        ep_num = 0
+        for name, val in attrs:
+            if val is None:
+                continue
+            key = name.lower()
+            if key == "class":
+                class_val = val
+            elif key == "href":
+                href_val = val.strip()
+            active_m = _IS_EP_ACTIVE_RE.search(val)
+            if active_m:
+                season = max(1, int(active_m.group(1)))
+                ep_num = max(0, int(active_m.group(2)))
+
+        if "episode-link" not in class_val.split():
+            return
+        href_m = _PLAY_PATH_RE.match(href_val)
+        if not href_m:
+            return
+        full_url = urljoin(f"{self._base_url}/", href_m.group(1))
+        play_id = href_m.group(2)
+        self._active_ep = (full_url, play_id, season, ep_num)
+        self._label_parts = []
+
+    def handle_data(self, data: str) -> None:
+        if self._active_ep is not None:
+            self._label_parts.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag.lower() != "a" or self._active_ep is None:
+            return
+        full_url, play_id, season, ep_num = self._active_ep
+        label = re.sub(r"\s+", " ", "".join(self._label_parts)).strip()
+        self._active_ep = None
+        self._label_parts = []
+        if full_url in self._seen_urls:
+            return
+        if ep_num == 0:
+            num_m = _EP_NUM_RE.search(label)
+            if num_m:
+                ep_num = int(num_m.group(1))
+        if not label:
+            label = f"第 {ep_num} 集" if ep_num > 0 else play_id
+        self._seen_urls.add(full_url)
+        self.episodes.append(
+            CatalogEpisodeItem(
+                id=f"4kvm:{play_id}",
+                season=season,
+                episode=ep_num,
+                label=label,
+                url=full_url,
+            )
+        )
+
+
+def parse_4kvm_detail_html(
+    page_html: str, base_url: str
+) -> tuple[str, list[CatalogEpisodeItem], list[int]]:
+    """Extract synopsis, multi-season episode links, and sorted seasons from a 4kvm detail page."""
+    parser = _FourKvmDetailParser(base_url)
+    parser.feed(page_html)
+    parser.close()
+    seasons = sorted({ep.season for ep in parser.episodes})
+    return parser.synopsis, parser.episodes, seasons
+
+
+async def fetch_4kvm_detail(
+    detail_url: str, base_url: str
+) -> tuple[str, list[CatalogEpisodeItem], list[int]]:
+    page_html = await fetch_html(detail_url, headers={"Referer": f"{base_url}/"})
+    return parse_4kvm_detail_html(page_html, base_url)
 
 
 async def fetch_4kvm_hot(base_url: str, *, limit: int = 50) -> list[CatalogCard]:

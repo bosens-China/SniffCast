@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, patch
 from fastapi.testclient import TestClient
 
 from backend.catalog.models import CatalogCard, CatalogMagnetItem
+from backend.catalog.providers.cilixiong import CilixiongDetailMetadata
 from backend.catalog.providers.http import fetch_html, fetch_image_bytes
 from backend.catalog.service import CatalogService
 from backend.main import app
@@ -97,11 +98,13 @@ class CatalogServiceTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch("backend.catalog.service.search_4kvm", new=AsyncMock(return_value=online)),
             patch("backend.catalog.service.search_cilixiong", new=AsyncMock(side_effect=RuntimeError("timeout"))),
+            patch("backend.catalog.service.search_youtube", new=AsyncMock(return_value=[])),
         ):
-            svc = CatalogService(cache_file=None, check_torrserver=AsyncMock(return_value=True))
+            svc = CatalogService(cache_file=None, progress_file=None, check_torrserver=AsyncMock(return_value=True))
             res = await svc.search("流浪地球2")
             self.assertEqual(len(res.online_items), 1)
             self.assertEqual(len(res.magnet_items), 0)
+            self.assertEqual(len(res.youtube_items), 0)
             self.assertIn("cilixiong", res.errors)
             self.assertNotIn("4kvm", res.errors)
 
@@ -120,10 +123,14 @@ class CatalogServiceTests(unittest.IsolatedAsyncioTestCase):
         ]
         with (
             patch("backend.catalog.service.validate_public_http_url_async", new=AsyncMock(side_effect=lambda u: u)),
-            patch("backend.catalog.service.fetch_cilixiong_detail_magnets", new=AsyncMock(return_value=magnets)),
+            patch(
+                "backend.catalog.service.fetch_cilixiong_detail",
+                new=AsyncMock(return_value=(magnets, CilixiongDetailMetadata(synopsis="太阳即将毁灭"))),
+            ),
             patch("backend.catalog.service.search_4kvm", new=AsyncMock(return_value=kvm_matches)),
+            patch("backend.catalog.service.fetch_4kvm_detail", new=AsyncMock(return_value=("", [], []))),
         ):
-            svc = CatalogService(cache_file=None, check_torrserver=AsyncMock(return_value=False))
+            svc = CatalogService(cache_file=None, progress_file=None, check_torrserver=AsyncMock(return_value=False))
             detail = await svc.resolve_item(
                 title="流浪地球2",
                 source="cilixiong",
@@ -133,6 +140,7 @@ class CatalogServiceTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(detail.online_items[0].title, "流浪地球2")
             self.assertEqual(len(detail.magnet_links), 1)
+            self.assertEqual(detail.synopsis, "太阳即将毁灭")
             self.assertFalse(detail.torrserver_available)
 
     async def test_resolve_rejects_mismatched_origin_and_empty_title(self) -> None:

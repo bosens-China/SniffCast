@@ -133,6 +133,130 @@ class CatalogMagnetItem(BaseModel):
     size_label: str = ""
 
 
+class CatalogYouTubeItem(BaseModel):
+    id: str
+    title: str
+    channel: str = ""
+    duration_sec: int = 0
+    view_count: int = 0
+    thumbnail_url: str = ""
+    url: str
+    is_playlist: bool = False
+    playlist_count: int = 0
+
+
+class CatalogEpisodeItem(BaseModel):
+    id: str
+    season: int = 1
+    episode: int = 0
+    label: str
+    url: str
+
+
+class CatalogWatchedProgress(BaseModel):
+    series_key: str
+    watched_urls: list[str] = Field(default_factory=list)
+    last_episode_url: str = ""
+    last_episode_label: str = ""
+    updated_at: float = 0.0
+
+
+class CatalogWatchedRequest(BaseModel):
+    series_key: str = Field(min_length=1, max_length=300)
+    episode_url: str = Field(min_length=1, max_length=1500)
+    episode_label: str = Field(default="", max_length=120)
+    watched: bool = True
+
+
+def build_series_key(primary_4kvm_url: str, title: str, fallback_url: str = "") -> str:
+    """Compute a stable cross-entry series key for watched episode persistence."""
+    clean_4kvm = (primary_4kvm_url or "").strip()
+    if clean_4kvm:
+        return f"4kvm:{clean_4kvm}"
+    norm_title = normalize_title_for_match(title)
+    if norm_title:
+        return f"title:{norm_title}"
+    clean_fallback = (fallback_url or "").strip()
+    return f"url:{clean_fallback}" if clean_fallback else ""
+
+
+def validate_watched_episode_url(raw_url: str) -> str:
+    """Validate an episode URL stored for watched-progress markers (no SSRF fetch)."""
+    cleaned = (raw_url or "").strip()
+    if not cleaned:
+        raise ValueError("剧集链接不能为空")
+    if cleaned.startswith("/") and not cleaned.startswith("//"):
+        return cleaned
+    parsed = urlparse(cleaned)
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
+        raise ValueError("剧集链接必须为有效的 http(s) 地址")
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError("剧集链接不能包含账号凭据")
+    return cleaned
+
+
+def rank_catalog_matches(
+    target_title: str,
+    target_year: str,
+    items: list[CatalogCard],
+    *,
+    limit: int = 6,
+    min_score: int = 1,
+) -> list[CatalogCard]:
+    """Rank candidate cards by title/year similarity score preserving tie order."""
+    scored = [
+        (score, -idx, item)
+        for idx, item in enumerate(items)
+        if (score := title_match_score(target_title, item.title, target_year, item.year)) >= min_score
+    ]
+    scored.sort(key=lambda entry: (entry[0], entry[1]), reverse=True)
+    return [entry[2] for entry in scored[:limit]]
+
+
+def pick_best_synopsis(cili_synopsis: str, kvm_synopsis: str) -> str:
+    if cili_synopsis and len(cili_synopsis) >= len(kvm_synopsis):
+        return cili_synopsis
+    return kvm_synopsis or cili_synopsis
+
+
+def infer_detail_media_kind(
+    episodes: list[CatalogEpisodeItem],
+    matched_kind: CatalogMediaKind,
+    online_items: list[CatalogCard],
+    magnet_links: list[CatalogMagnetItem],
+) -> CatalogMediaKind:
+    if len(episodes) > 1:
+        return "drama"
+    if matched_kind != "unknown":
+        return matched_kind
+    return "movie" if (online_items or magnet_links) else "unknown"
+
+
+def build_cached_feed_response(
+    feed: CatalogFeedKind,
+    safe_page: int,
+    payload: dict[str, object],
+    torr_ready: bool,
+    *,
+    error: str | None = None,
+) -> CatalogFeedResponse:
+    has_more = bool(payload.get("has_more", False))
+    raw_total = payload.get("total_pages")
+    total = int(raw_total) if isinstance(raw_total, (int, float, str)) and raw_total else (safe_page + 1 if has_more else safe_page)
+    raw_items = payload.get("items")
+    cards = [CatalogCard(**item) for item in raw_items] if isinstance(raw_items, list) else []
+    return CatalogFeedResponse(
+        feed=feed,
+        page=safe_page,
+        total_pages=max(safe_page, total),
+        has_more=has_more,
+        items=cards,
+        cached=True,
+        error=error,
+        torrserver_available=torr_ready,
+    )
+
+
 class CatalogFeedResponse(BaseModel):
     feed: CatalogFeedKind
     page: int = 1
@@ -148,6 +272,7 @@ class CatalogSearchResponse(BaseModel):
     query: str
     online_items: list[CatalogCard] = Field(default_factory=list)
     magnet_items: list[CatalogCard] = Field(default_factory=list)
+    youtube_items: list[CatalogYouTubeItem] = Field(default_factory=list)
     errors: dict[str, str] = Field(default_factory=dict)
     torrserver_available: bool = False
 
@@ -157,6 +282,18 @@ class CatalogDetailResponse(BaseModel):
     year: str = ""
     rating: str = ""
     poster_url: str = ""
+    series_key: str = ""
+    media_kind: CatalogMediaKind = "unknown"
+    synopsis: str = ""
+    release_date: str = ""
+    aliases: str = ""
+    cast: list[str] = Field(default_factory=list)
+    tags: list[str] = Field(default_factory=list)
+    episodes: list[CatalogEpisodeItem] = Field(default_factory=list)
+    seasons: list[int] = Field(default_factory=list)
+    watched_episode_urls: list[str] = Field(default_factory=list)
+    last_watched_episode_url: str = ""
+    last_watched_episode_label: str = ""
     online_items: list[CatalogCard] = Field(default_factory=list)
     magnet_links: list[CatalogMagnetItem] = Field(default_factory=list)
     errors: dict[str, str] = Field(default_factory=dict)

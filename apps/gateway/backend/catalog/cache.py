@@ -7,6 +7,7 @@ from collections import OrderedDict
 from pathlib import Path
 from typing import Any, Generic, TypeVar
 
+from backend.catalog.models import CatalogWatchedProgress
 from backend.core.storage import read_json, write_json_atomic
 
 T = TypeVar("T")
@@ -156,3 +157,128 @@ class FeedDiskCache:
             if exp > now
         }
         write_json_atomic(self._cache_file, {"version": 1, "feeds": feeds})
+
+
+class EpisodeProgressStore:
+    """Bounded disk-backed store for multi-episode watched markers (max 200 series)."""
+
+    def __init__(
+        self,
+        progress_file: Path | None,
+        *,
+        max_series: int = 200,
+        max_urls_per_series: int = 300,
+    ) -> None:
+        self._progress_file = progress_file
+        self._max_series = max(1, int(max_series))
+        self._max_urls = max(1, int(max_urls_per_series))
+        self._entries: OrderedDict[str, CatalogWatchedProgress] = OrderedDict()
+        self._loaded = False
+
+    def _ensure_loaded(self) -> None:
+        if self._loaded:
+            return
+        self._loaded = True
+        if self._progress_file is None or not self._progress_file.exists():
+            return
+        raw = read_json(self._progress_file, None)
+        series_map = raw.get("series") if isinstance(raw, dict) else None
+        if not isinstance(series_map, dict):
+            return
+        for key, item in series_map.items():
+            if not isinstance(item, dict):
+                continue
+            try:
+                entry = CatalogWatchedProgress(
+                    series_key=str(item.get("series_key") or key),
+                    watched_urls=[str(u) for u in (item.get("watched_urls") or []) if str(u).strip()][
+                        -self._max_urls :
+                    ],
+                    last_episode_url=str(item.get("last_episode_url") or ""),
+                    last_episode_label=str(item.get("last_episode_label") or ""),
+                    updated_at=float(item.get("updated_at") or 0.0),
+                )
+            except Exception:
+                continue
+            self._entries[entry.series_key] = entry
+        while len(self._entries) > self._max_series:
+            self._entries.popitem(last=False)
+
+    def _persist(self) -> None:
+        if self._progress_file is None:
+            return
+        payload = {
+            "version": 1,
+            "series": {k: v.model_dump() for k, v in self._entries.items()},
+        }
+        write_json_atomic(self._progress_file, payload)
+
+    def get(self, series_key: str) -> CatalogWatchedProgress:
+        self._ensure_loaded()
+        clean_key = (series_key or "").strip()
+        if not clean_key:
+            return CatalogWatchedProgress(series_key="")
+        existing = self._entries.get(clean_key)
+        if existing is None:
+            return CatalogWatchedProgress(series_key=clean_key)
+        return existing.model_copy(deep=True)
+
+    def mark_watched(
+        self, series_key: str, episode_url: str, episode_label: str = ""
+    ) -> CatalogWatchedProgress:
+        self._ensure_loaded()
+        clean_key = (series_key or "").strip()
+        clean_url = (episode_url or "").strip()
+        clean_label = (episode_label or "").strip()
+        if not clean_key or not clean_url:
+            raise ValueError("缺少剧集标识或单集链接")
+
+        current = self._entries.get(clean_key) or CatalogWatchedProgress(series_key=clean_key)
+        urls = [u for u in current.watched_urls if u != clean_url]
+        urls.append(clean_url)
+        if len(urls) > self._max_urls:
+            urls = urls[-self._max_urls :]
+
+        updated = CatalogWatchedProgress(
+            series_key=clean_key,
+            watched_urls=urls,
+            last_episode_url=clean_url,
+            last_episode_label=clean_label or (current.last_episode_label if clean_url == current.last_episode_url else ""),
+            updated_at=time.time(),
+        )
+        self._entries[clean_key] = updated
+        self._entries.move_to_end(clean_key)
+        while len(self._entries) > self._max_series:
+            self._entries.popitem(last=False)
+        self._persist()
+        return updated.model_copy(deep=True)
+
+    def unmark_watched(self, series_key: str, episode_url: str) -> CatalogWatchedProgress:
+        self._ensure_loaded()
+        clean_key = (series_key or "").strip()
+        clean_url = (episode_url or "").strip()
+        if not clean_key or not clean_url:
+            raise ValueError("缺少剧集标识或单集链接")
+
+        current = self._entries.get(clean_key)
+        if current is None:
+            return CatalogWatchedProgress(series_key=clean_key)
+
+        urls = [u for u in current.watched_urls if u != clean_url]
+        last_url = current.last_episode_url
+        last_label = current.last_episode_label
+        if last_url == clean_url:
+            last_url = urls[-1] if urls else ""
+            last_label = ""
+
+        updated = CatalogWatchedProgress(
+            series_key=clean_key,
+            watched_urls=urls,
+            last_episode_url=last_url,
+            last_episode_label=last_label,
+            updated_at=time.time(),
+        )
+        self._entries[clean_key] = updated
+        self._entries.move_to_end(clean_key)
+        self._persist()
+        return updated.model_copy(deep=True)
