@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.1.2](https://github.com/bosens-China/SniffCast/compare/v0.1.1...v0.1.2) (2026-12-19)
+
+
+### 新功能
+
+* **catalog:** 支持 YouTube 扁平搜索、详情简介与分季选集解析及多端观看标记 ([152d18f](https://github.com/bosens-China/SniffCast/commit/152d18f7d9647d6f64a1b13b5f6499ed73ece51f))
+* **remote:** 升级三源搜索视图与按内容类型重构详情页及选集观看标记 ([db51551](https://github.com/bosens-China/SniffCast/commit/db515516a33155e392227be3995216f083d2abf2))
+* **shared:** 扩展三源搜索、剧集选集与观看标记类型及网关客户端接口 ([6186705](https://github.com/bosens-China/SniffCast/commit/6186705b6763ce668bb38ef0fe0c7e4d5d148ca7))
+
+
+### 文档更新
+
+* 更新三源聚合检索与按类型详情页产品决策 ([0c0666e](https://github.com/bosens-China/SniffCast/commit/0c0666e6cdf2ba464515267c132e9c4157c30130))
+
 ## [0.1.1](https://github.com/bosens-China/SniffCast/compare/v0.1.0...v0.1.1) (2026-12-18)
 
 
