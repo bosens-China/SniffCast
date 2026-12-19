@@ -23,6 +23,41 @@ export interface CatalogMagnetItem {
   size_label: string;
 }
 
+export interface CatalogYouTubeItem {
+  id: string;
+  title: string;
+  channel: string;
+  duration_sec: number;
+  view_count: number;
+  thumbnail_url: string;
+  url: string;
+  is_playlist: boolean;
+  playlist_count: number;
+}
+
+export interface CatalogEpisodeItem {
+  id: string;
+  season: number;
+  episode: number;
+  label: string;
+  url: string;
+}
+
+export interface CatalogWatchedProgress {
+  series_key: string;
+  watched_urls: string[];
+  last_episode_url: string;
+  last_episode_label: string;
+  updated_at: number;
+}
+
+export interface CatalogWatchedPayload {
+  series_key: string;
+  episode_url: string;
+  episode_label?: string;
+  watched?: boolean;
+}
+
 export interface CatalogFeedResponse {
   feed: CatalogFeedKind;
   page: number;
@@ -38,6 +73,7 @@ export interface CatalogSearchResponse {
   query: string;
   online_items: CatalogCard[];
   magnet_items: CatalogCard[];
+  youtube_items: CatalogYouTubeItem[];
   errors: Record<string, string>;
   torrserver_available: boolean;
 }
@@ -47,6 +83,18 @@ export interface CatalogDetailResponse {
   year: string;
   rating: string;
   poster_url: string;
+  series_key: string;
+  media_kind: CatalogMediaKind;
+  synopsis: string;
+  release_date: string;
+  aliases: string;
+  cast: string[];
+  tags: string[];
+  episodes: CatalogEpisodeItem[];
+  seasons: number[];
+  watched_episode_urls: string[];
+  last_watched_episode_url: string;
+  last_watched_episode_label: string;
   online_items: CatalogCard[];
   magnet_links: CatalogMagnetItem[];
   errors: Record<string, string>;

@@ -5,6 +5,8 @@ import type {
   CatalogFeedResponse,
   CatalogResolveParams,
   CatalogSearchResponse,
+  CatalogWatchedPayload,
+  CatalogWatchedProgress,
   TorrServerStatus,
 } from "./catalog/types";
 import type { PowerSchedulePayload, PowerStatus } from "./power/types";
@@ -117,6 +119,9 @@ export class GatewayClient {
       path.startsWith("/api/magnet/inspect")
     ) {
       return 35_000;
+    }
+    if (path.startsWith("/api/catalog/")) {
+      return 25_000;
     }
     return 12_000;
   }
@@ -379,6 +384,10 @@ export class GatewayClient {
     if (params.rating) qs.set("rating", params.rating);
     if (params.poster_url) qs.set("poster_url", params.poster_url);
     return this.request<CatalogDetailResponse>(`/api/catalog/resolve?${qs.toString()}`);
+  }
+
+  markCatalogEpisodeWatched(payload: CatalogWatchedPayload) {
+    return this.post<CatalogWatchedProgress>("/api/catalog/watched", { ...payload });
   }
 
   getPowerStatus() { return this.request<PowerStatus>("/api/power/status"); }
