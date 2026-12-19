@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.3](https://github.com/bosens-China/SniffCast/compare/v0.1.2...v0.1.3) (2026-12-19)
+
+
+### 文档更新
+
+* 移除 Docker 与局域网 HTTPS 部署说明并同步本机运行文档 ([7d30bec](https://github.com/bosens-China/SniffCast/commit/7d30becbf21e9ea36f9f74ac9c51e39044a7a9c9))
+
 ## [0.1.2](https://github.com/bosens-China/SniffCast/compare/v0.1.1...v0.1.2) (2026-12-19)
 
 
