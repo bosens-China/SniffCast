@@ -18,7 +18,7 @@
 
 局域网网页遥控台面向手机 H5 与平板，与电脑端 Chrome 扩展保持能力对齐，同时保持电脑端扩展原样不动。
 
-网页遥控台与扩展分别构建，共用 [UI 组件和主题](../packages/ui)以及[网关客户端和类型](../packages/shared)。[本地开发](../README.md#本地开发)时可同时启动扩展、网页遥控台和网关。前端始终使用根路径 `base: "/"`，后端接口与流媒体固定使用 `/api`、`/proxy`、`/media`、`/ws` 前缀。本地 `pnpm dev` 下 8000 端口仅作为纯 API 网关（不返回旧静态页、不硬编码 Vite 端口），前端按 Vite 终端输出的实际端口访问；生产环境通过 Docker Compose 由 Nginx 托管前端并反向代理到独立后端服务。
+网页遥控台与扩展分别构建，共用 [UI 组件和主题](../packages/ui)以及[网关客户端和类型](../packages/shared)。[本地开发](../README.md#本地开发)时可同时启动扩展、网页遥控台和网关。前端始终使用根路径 `base: "/"`，后端接口与流媒体固定使用 `/api`、`/proxy`、`/media`、`/ws` 前缀。本地 `pnpm dev` 下 8000 端口仅作为纯 API 网关（不返回旧静态页、不硬编码 Vite 端口），前端按 Vite 终端输出的实际端口访问；本机生产运行（`pnpm run build && pnpm run start`）由网关直接托管构建到 `apps/gateway/backend/static/` 的前端静态页。
 
 - **三端流媒体工作台布局与信息优先级**：
   - **PC 端（`>= 1024px`）**：采用左侧固定导航栏（发现片源 / 链接解析 / 观看历史 + 底部折叠设备状态、设置与主题切换）+ 吸顶全宽「搜片名 / 贴链接」命令栏 + 流式无上限主内容区（海报墙在大屏自适应扩展至 `5~7` 列）+ 底部宽屏控制条。
@@ -35,7 +35,7 @@
 
 相关实现见[网页遥控台](../apps/remote/src/RemoteApp.tsx)、[电脑电源控制弹窗](../apps/remote/src/modules/power/HostPowerDialog.tsx)、[宿主机电源调度服务](../apps/gateway/backend/power/service.py)、[历史卡片组件](../apps/remote/src/modules/components/HistoryList.tsx)、[影视目录与双源搜索](../apps/gateway/backend/catalog/service.py)、[网关嗅探调度](../apps/gateway/backend/sniff/manager.py)与[持久化登录管理](../apps/gateway/backend/sniff/providers/auth.py)。
 
-## 生产部署与分发
+## 本地运行与分发
 
-- **容器化编排（Nginx 前端反代 + 独立后端网关）**：生产环境通过 [docker-compose.yml](../docker-compose.yml) 编排两个独立服务——`web`（[docker/web.Dockerfile](../docker/web.Dockerfile) + [docker/nginx.conf.template](../docker/nginx.conf.template)，镜像 `boses/sniffcast-web:latest`）以 Nginx 在根路径 `/` 托管 H5 并无缓冲反向代理 `/api`、`/proxy`、`/media`、`/ws`；`gateway`（[docker/gateway.Dockerfile](../docker/gateway.Dockerfile)，镜像 `boses/sniffcast-gateway:latest`）独立运行 Python 网关（含 `ffmpeg`、`node` 与 Playwright Chromium），默认使用 `network_mode: host` 支持 DLNA SSDP 组播发现并持久化 `data/` 与 `bin/`。
-- **GitHub Actions CI 与扩展分发**：[CI 工作流](../.github/workflows/ci.yml) 在推送与 PR 时执行仓库全量校验、扩展打包与双镜像构建验证；[发布工作流](../.github/workflows/release.yml) 并行构建推送 `boses/sniffcast-web` 与 `boses/sniffcast-gateway` 多架构镜像（`DOCKERHUB_USERNAME` 默认 `boses` + `DOCKERHUB_TOKEN`），并在打 `v*` 标签或手动指定版本号时将 Chrome 扩展 `.zip` 与 `SHA256SUMS.txt` 上传至 GitHub Release 分发。详见[部署与 CI 说明](../README.md#docker-compose-生产部署)。
+- **宿主机原生运行**：在电脑本机通过 `pnpm run build && pnpm run start` 直接启动网关（监听 `0.0.0.0:8000`），由网关一体托管 `apps/remote` 静态页面与后端 API / 流媒体反代，直接访问局域网 UDP SSDP 组播发现电视，并完整支持本机远程电源控制与独立 Chrome 窗口登录，数据与 TorrServer 持久化在 `apps/gateway/data/` 与 `apps/gateway/bin/`。
+- **GitHub Actions CI 与扩展分发**：[CI 工作流](../.github/workflows/ci.yml) 在推送与 PR 时执行仓库全量校验、构建与扩展打包；[发布工作流](../.github/workflows/release.yml) 通过 Release Please 自动维护三包版本号并创建 GitHub Release，将 Chrome 扩展 `.zip` 与 `SHA256SUMS.txt` 上传至 Release 分发。详见[CI 与发布说明](../README.md#ci-与发布github-actions)。

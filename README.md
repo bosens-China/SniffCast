@@ -54,27 +54,12 @@ pnpm run start
 - **用手机或平板投屏**时，在浏览器打开 `http://<网关电脑的局域网 IP>:8000/`。例如，电脑的 IP 是 `192.168.1.10`，就打开 `http://192.168.1.10:8000/`。选择电视，粘贴视频页面链接，解析后选择视频投屏。
 - **用电脑投屏**时，在 Chrome 打开 `chrome://extensions/`，开启“开发者模式”，点击“加载已解压的扩展程序”，选择 `apps/extension/.output/chrome-mv3`。打开视频页面并开始播放，再从扩展中选择电视和视频投屏。
 
-## Docker Compose 生产部署
+## CI 与发布（GitHub Actions）
 
-生产环境采用前后端独立容器编排：`web` 服务使用 Nginx 托管前端静态页并反向代理 `/api`、`/proxy`、`/media`、`/ws`（镜像 `boses/sniffcast-web:latest`），`gateway` 作为独立 Python 后端服务运行（镜像 `boses/sniffcast-gateway:latest`）：
-
-```bash
-cp .env.example .env
-docker compose pull
-docker compose up -d
-```
-
-启动后手机与电脑直接访问 `http://<宿主机局域网 IP>:8080/`（端口可通过 `.env` 中的 `SNIFFCAST_WEB_PORT` 自定义）。如需从源码本地构建，可执行 `docker compose up -d --build`。`gateway` 默认使用 `network_mode: host` 以便在 Linux / NAS 宿主机上通过 SSDP 组播发现局域网电视，并将配置、播放历史、登录态与按需下载的 TorrServer 持久化到 `./data` 与 `./bin`。
-
-### CI 与发布（GitHub Actions）
-
-- **持续集成（`.github/workflows/ci.yml`）**：在 `main` 分支推送与 PR 时自动执行 `pnpm run check`、`pnpm run build`、Chrome 扩展打包（`pnpm run zip:ext`）及前后端 Docker 构建验证。
+- **持续集成（`.github/workflows/ci.yml`）**：在 `main` 分支推送与 PR 时自动执行 `pnpm run check`、`pnpm run build` 与 Chrome 扩展打包（`pnpm run zip:ext`）。
 - **自动发布（`.github/workflows/release.yml`）**：
-  - 推送至 `main` 或打 `v*` 版本标签（如 `git tag v0.2.0 && git push --tags`）时，并行构建并推送多架构镜像（`linux/amd64`、`linux/arm64`）至 `boses/sniffcast-web` 与 `boses/sniffcast-gateway`；
-  - 打 `v*` 标签或手动触发 workflow 并填写 `release_tag` 时，自动创建 GitHub Release 并附带 Chrome 扩展 `.zip` 安装包及 `SHA256SUMS.txt`。
-- **需在 GitHub 仓库 `Settings -> Secrets and variables -> Actions` 配置的密钥**：
-  - `DOCKERHUB_TOKEN`：Docker Hub Personal Access Token（具备读写镜像权限）；
-  - `DOCKERHUB_USERNAME`：可选，默认 `boses`。
+  - 推送至 `main` 时通过 Release Please 自动汇总提交并生成版本发布 PR，合并后同步更新三包版本号、打标签并创建 GitHub Release；
+  - 自动构建 Chrome 扩展 `.zip` 安装包及 `SHA256SUMS.txt` 并附带上传至对应的 GitHub Release（也支持通过 `v*` 标签或手动触发 workflow 填写 `release_tag` 发布）。
 
 ## 本地开发
 
