@@ -74,6 +74,7 @@ export function useRemoteCatalog(
   });
   const searchSeqRef = useRef(0);
   const detailSeqRef = useRef(0);
+  const watchedSeqRef = useRef(0);
 
   const loadFeed = useCallback(
     async (feed: CatalogFeedKind, page = 1, refresh = false) => {
@@ -301,11 +302,59 @@ export function useRemoteCatalog(
     ensureActiveFeedLoaded();
   }, [ensureActiveFeedLoaded]);
 
+  const markEpisodeWatched = useCallback(
+    async (seriesKey: string, episodeUrl: string, episodeLabel = "") => {
+      const cleanKey = seriesKey.trim();
+      const cleanUrl = episodeUrl.trim();
+      if (!cleanKey || !cleanUrl) return;
+      const seq = ++watchedSeqRef.current;
+      setDetailResult((prev) => {
+        if (!prev || prev.series_key !== cleanKey) return prev;
+        const existing = prev.watched_episode_urls ?? [];
+        return {
+          ...prev,
+          watched_episode_urls: existing.includes(cleanUrl)
+            ? existing
+            : [...existing, cleanUrl],
+          last_watched_episode_url: cleanUrl,
+          last_watched_episode_label:
+            episodeLabel ||
+            (cleanUrl === prev.last_watched_episode_url
+              ? prev.last_watched_episode_label
+              : ""),
+        };
+      });
+      try {
+        const synced = await remoteApi.markCatalogEpisodeWatched({
+          series_key: cleanKey,
+          episode_url: cleanUrl,
+          episode_label: episodeLabel,
+          watched: true,
+        });
+        if (watchedSeqRef.current !== seq) return;
+        setDetailResult((prev) =>
+          !prev || prev.series_key !== synced.series_key
+            ? prev
+            : {
+                ...prev,
+                watched_episode_urls: synced.watched_urls,
+                last_watched_episode_url: synced.last_episode_url,
+                last_watched_episode_label: synced.last_episode_label,
+              }
+        );
+      } catch {
+        // Non-fatal: playback still proceeds offline or on older gateways
+      }
+    },
+    []
+  );
+
   const refreshAfterConfigSave = useCallback(() => {
     feedSeqRef.current.douban_top250 += 1;
     feedSeqRef.current.hot += 1;
     searchSeqRef.current += 1;
     detailSeqRef.current += 1;
+    watchedSeqRef.current += 1;
     setFeeds({
       douban_top250: createEmptyBucket(),
       hot: createEmptyBucket(),
@@ -328,26 +377,10 @@ export function useRemoteCatalog(
   }, [activeFeed, detailSeed, loadFeed, openItem, searchCatalog, searchQuery, view]);
 
   return {
-    activeFeed,
-    activeBucket: feeds[activeFeed],
-    torrserverAvailable,
-    view,
-    previousView,
-    searchQuery,
-    searchLoading,
-    searchResult,
-    searchError,
-    detailSeed,
-    detailLoading,
-    detailResult,
-    detailError,
-    selectFeed,
-    refreshActiveFeed,
-    goToFeedPage,
-    searchCatalog,
-    openItem,
-    backFromDetail,
-    backToFeed,
-    refreshAfterConfigSave,
+    activeFeed, activeBucket: feeds[activeFeed], torrserverAvailable,
+    view, previousView, searchQuery, searchLoading, searchResult, searchError,
+    detailSeed, detailLoading, detailResult, detailError,
+    selectFeed, refreshActiveFeed, goToFeedPage, searchCatalog, openItem,
+    markEpisodeWatched, backFromDetail, backToFeed, refreshAfterConfigSave,
   };
 }

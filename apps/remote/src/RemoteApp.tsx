@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { CatalogCard, CatalogMagnetItem, PlaybackStatus, PowerStatus } from "@sniffcast/shared";
+import type {
+  CatalogCard,
+  CatalogEpisodeItem,
+  CatalogMagnetItem,
+  CatalogYouTubeItem,
+  PlaybackStatus,
+  PowerStatus,
+} from "@sniffcast/shared";
 import { cn } from "@sniffcast/ui/utils";
-import { CatalogDetailPanel } from "@/modules/catalog/CatalogDetailPanel";
-import { CatalogPosterWall } from "@/modules/catalog/CatalogPosterWall";
-import { CatalogSearchResults } from "@/modules/catalog/CatalogSearchResults";
+import { CatalogDiscoverView } from "@/modules/catalog/detail/CatalogDiscoverView";
 import { useRemoteCatalog } from "@/modules/catalog/useRemoteCatalog";
-import { ContinueWatchingSection, HistoryPageSection } from "@/modules/components/HistorySections";
+import { HistoryPageSection } from "@/modules/components/HistorySections";
 import { RemoteToast } from "@/modules/components/RemoteToast";
 import { CapabilitiesDialog } from "@/modules/dialogs/CapabilitiesDialog";
 import { DeviceManagementSheet } from "@/modules/dialogs/DeviceManagementSheet";
@@ -78,6 +83,25 @@ export function RemoteApp() {
     setActiveSection("sniff");
     void gateway.startSniff(card.detail_url);
   }, [gateway]);
+
+  const handleQuickPlayYouTube = useCallback((item: CatalogYouTubeItem) => {
+    setPreferredTitle(item.title);
+    setPreferredPoster(item.thumbnail_url || "");
+    setActiveSection("sniff");
+    void gateway.startSniff(item.url);
+  }, [gateway]);
+
+  const { markEpisodeWatched } = catalog;
+  const handlePlayEpisode = useCallback(
+    (ep: CatalogEpisodeItem, seriesTitle: string, posterUrl: string, seriesKey: string) => {
+      if (seriesKey) void markEpisodeWatched(seriesKey, ep.url, ep.label);
+      setPreferredTitle(seriesTitle ? `${seriesTitle} · ${ep.label}` : ep.label);
+      setPreferredPoster(posterUrl);
+      setActiveSection("sniff");
+      void gateway.startSniff(ep.url);
+    },
+    [gateway, markEpisodeWatched]
+  );
 
   const { ensureReady: ensureTorrServer } = torrGate;
   const handleSelectMagnet = useCallback(
@@ -168,64 +192,6 @@ export function RemoteApp() {
     onToast: showToast,
   };
 
-  const discoverContent =
-    catalog.view === "detail" ? (
-      <CatalogDetailPanel
-        key={catalog.detailSeed?.id ?? "detail"}
-        seed={catalog.detailSeed}
-        loading={catalog.detailLoading}
-        detail={catalog.detailResult}
-        error={catalog.detailError}
-        torrserverReady={torrGate.ready}
-        canReturnToSearch={catalog.previousView === "search"}
-        onBack={catalog.backFromDetail}
-        onBackToFeed={catalog.backToFeed}
-        onSniffOnline={handleSniffOnline}
-        onSelectMagnet={handleSelectMagnet}
-        onInstallTorrServer={torrGate.openManualInstall}
-        onOpenSettings={openSettings}
-      />
-    ) : catalog.view === "search" ? (
-      <CatalogSearchResults
-        query={catalog.searchQuery}
-        loading={catalog.searchLoading}
-        result={catalog.searchResult}
-        error={catalog.searchError}
-        torrserverReady={torrGate.ready}
-        onBackToFeed={catalog.backToFeed}
-        onSelectItem={(card) => void catalog.openItem(card)}
-        onQuickPlayOnline={handleSniffOnline}
-        onOpenSettings={openSettings}
-      />
-    ) : (
-      <div className="flex flex-col gap-5">
-        <CatalogPosterWall
-          activeFeed={catalog.activeFeed}
-          items={catalog.activeBucket.items}
-          page={catalog.activeBucket.page}
-          totalPages={catalog.activeBucket.totalPages}
-          hasMore={catalog.activeBucket.hasMore}
-          loading={catalog.activeBucket.loading}
-          error={catalog.activeBucket.error}
-          onSelectFeed={catalog.selectFeed}
-          onRefresh={catalog.refreshActiveFeed}
-          onGoToPage={catalog.goToFeedPage}
-          onSelectItem={(card) => void catalog.openItem(card)}
-          onOpenSettings={openSettings}
-        />
-        {gateway.history.length > 0 ? (
-          <ContinueWatchingSection
-            items={gateway.history}
-            refreshing={gateway.refreshingHistory}
-            onRefresh={() => void gateway.loadHistory()}
-            onOpenAll={() => setActiveSection("history")}
-            onResumed={handleCastSuccess}
-            onToast={showToast}
-          />
-        ) : null}
-      </div>
-    );
-
   return (
     <div className="flex min-h-dvh bg-background text-foreground">
       <DesktopSidebar {...sharedNavProps} powerBadgeText={powerBadgeText} />
@@ -266,7 +232,22 @@ export function RemoteApp() {
             onDismissNotice={power.dismissExecutedNotice}
           />
           {activeSection === "discover" ? (
-            discoverContent
+            <CatalogDiscoverView
+              catalog={catalog}
+              history={gateway.history}
+              refreshingHistory={gateway.refreshingHistory}
+              torrserverReady={torrGate.ready}
+              onRefreshHistory={() => void gateway.loadHistory()}
+              onOpenAllHistory={() => setActiveSection("history")}
+              onResumed={handleCastSuccess}
+              onSniffOnline={handleSniffOnline}
+              onQuickPlayYouTube={handleQuickPlayYouTube}
+              onPlayEpisode={handlePlayEpisode}
+              onSelectMagnet={handleSelectMagnet}
+              onInstallTorrServer={torrGate.openManualInstall}
+              onOpenSettings={openSettings}
+              onToast={showToast}
+            />
           ) : activeSection === "sniff" ? (
             <SniffWorkspace
               job={gateway.activeJob}
