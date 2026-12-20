@@ -11,6 +11,7 @@ import platform
 import re
 import socket
 import subprocess
+import sys
 import time
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -38,9 +39,14 @@ def configure_gateway_logging() -> Path:
         )
         file_handler.setFormatter(log_fmt)
         root_logger.addHandler(file_handler)
-    if not any(
-        isinstance(h, logging.StreamHandler) and not isinstance(h, RotatingFileHandler)
-        for h in root_logger.handlers
+    daemon_mode = os.getenv("SNIFFCAST_DAEMON_MODE", "").strip() == "1"
+    if (
+        not daemon_mode
+        and sys.stderr is not None
+        and not any(
+            isinstance(h, logging.StreamHandler) and not isinstance(h, RotatingFileHandler)
+            for h in root_logger.handlers
+        )
     ):
         stream_handler = logging.StreamHandler()
         stream_handler.setFormatter(log_fmt)
@@ -238,6 +244,18 @@ def _cached_lan_ip() -> str:
     return address
 
 
+def resolve_env_port(default_port: int = 8000) -> int:
+    """Parse `SNIFFCAST_PORT` safely, falling back to `default_port` when unset or invalid."""
+    raw = os.getenv("SNIFFCAST_PORT", "").strip()
+    if not raw:
+        return default_port
+    try:
+        port = int(raw)
+    except ValueError:
+        return default_port
+    return port if 1 <= port <= 65535 else default_port
+
+
 class AppConfig(BaseModel):
     host: str = Field(default="0.0.0.0")
     port: int = Field(default=8000)
@@ -275,8 +293,11 @@ class AppConfig(BaseModel):
             return self.lan_ip.strip()
         return _cached_lan_ip()
 
+    def resolved_port(self) -> int:
+        return resolve_env_port(self.port)
+
     def base_url(self) -> str:
-        return f"http://{self.resolved_lan_ip()}:{self.port}"
+        return f"http://{self.resolved_lan_ip()}:{self.resolved_port()}"
 
 
 class ConfigManager:
