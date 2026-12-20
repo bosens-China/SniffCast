@@ -84,7 +84,8 @@ def install_windowless_subprocess_guard() -> bool:
                 kwargs["creationflags"] = flags | CREATE_NO_WINDOW
         orig_init(self, *pos_args, **kwargs)
 
-    subprocess.Popen.__init__ = _windowless_popen_init  # type: ignore[method-assign]
+    popen_cls: Any = subprocess.Popen
+    popen_cls.__init__ = _windowless_popen_init
     return True
 
 
@@ -93,7 +94,8 @@ def uninstall_windowless_subprocess_guard() -> bool:
     global _ORIG_POPEN_INIT
     if _ORIG_POPEN_INIT is None:
         return False
-    subprocess.Popen.__init__ = _ORIG_POPEN_INIT  # type: ignore[method-assign]
+    popen_cls: Any = subprocess.Popen
+    popen_cls.__init__ = _ORIG_POPEN_INIT
     _ORIG_POPEN_INIT = None
     return True
 
