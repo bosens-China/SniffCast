@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.1.4](https://github.com/bosens-China/SniffCast/compare/v0.1.3...v0.1.4) (2026-12-20)
+
+
+### 新功能
+
+* **gateway:** 新增 Windows 本地后台常驻、开机自恢复与日志管理服务 ([85d4fca](https://github.com/bosens-China/SniffCast/commit/85d4fcaa392848f3c7d2eabb0d8d024cff3eea9e))
+
+
+### 文档更新
+
+* 补充 Windows 后台常驻与开机自恢复说明及产品决策 ([0428a7b](https://github.com/bosens-China/SniffCast/commit/0428a7bbb86224f02c3a3035ce0f316187a8cd3e))
+
 ## [0.1.3](https://github.com/bosens-China/SniffCast/compare/v0.1.2...v0.1.3) (2026-12-19)
 
 
