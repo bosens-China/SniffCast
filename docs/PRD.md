@@ -38,4 +38,5 @@
 ## 本地运行与分发
 
 - **宿主机原生运行**：在电脑本机通过 `pnpm run build && pnpm run start` 直接启动网关（监听 `0.0.0.0:8000`），由网关一体托管 `apps/remote` 静态页面与后端 API / 流媒体反代，直接访问局域网 UDP SSDP 组播发现电视，并完整支持本机远程电源控制与独立 Chrome 窗口登录，数据与 TorrServer 持久化在 `apps/gateway/data/` 与 `apps/gateway/bin/`。
+- **Windows 后台常驻与开机自恢复（仅 Windows）**：提供零第三方依赖的 `pnpm run service:*` 命令集（[后台服务管理](../apps/gateway/backend/service/manager.py)、[无窗口守护入口](../apps/gateway/backend/service/daemon.py)与[任务计划封装](../apps/gateway/backend/service/scheduler.py)），在当前登录用户会话下通过 Windows 任务计划程序（`AtLogOn` 登录触发 + 异常退出自动重试）配合 `.venv/Scripts/pythonw.exe` 无黑框常驻运行，自动补齐非交互会话下的用户工具 `PATH`（如 `fnm` 默认 Node 与 WinGet），完整保留 DLNA 组播、系统代理读取、独立 Chrome 登录弹窗与宿主机电源控制。停机时通过实例信号触发 FastAPI `lifespan` 优雅清理子进程（`TorrServer` / `FFmpeg`），复用 `apps/gateway/data/logs/sniffcast.log` 提供日志排查与实时追踪，并在 `pnpm run dev` 启动前自动检测后台端口占用并给出切换提示。其他操作系统不在此命令集支持范围内。
 - **GitHub Actions CI 与扩展分发**：[CI 工作流](../.github/workflows/ci.yml) 在推送与 PR 时执行仓库全量校验、构建与扩展打包；[发布工作流](../.github/workflows/release.yml) 通过 Release Please 自动维护三包版本号并创建 GitHub Release，将 Chrome 扩展 `.zip` 与 `SHA256SUMS.txt` 上传至 Release 分发。详见[CI 与发布说明](../README.md#ci-与发布github-actions)。

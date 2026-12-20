@@ -49,6 +49,23 @@ pnpm run start
 
 磁力播放另需 TorrServer。默认不预装；首次在网页遥控台点击磁力资源时会自动弹出初始化安装界面，按当前电脑系统（macOS / Windows / Linux）自动下载并启动，也可手动执行 `pnpm --filter @sniffcast/gateway download:torrserver`。
 
+### Windows 后台常驻与开机自恢复（仅 Windows）
+
+日常在本机使用时，无需保留终端窗口，也无需安装 Docker 或第三方进程管理器。构建一次 `pnpm run build` 后，可执行以下命令通过 Windows 原生「任务计划程序」与 `pythonw.exe` 在后台无窗口托管网关和 H5 网页遥控台（此套 `service:*` 命令仅面向 Windows 实现，macOS 与 Linux 请继续使用 `pnpm run start`）：
+
+```bash
+pnpm run service:install       # 注册当前用户登录自启计划任务，并立即在后台启动
+pnpm run service:status        # 查看运行状态、PID、开机自启状态与手机 H5 地址
+pnpm run service:logs          # 查看最近 100 行运行日志（sniffcast.log）
+pnpm run service:logs:follow   # 实时滚动追踪新增日志（Ctrl+C 退出）
+pnpm run service:restart       # 修改 Python 后端代码后平滑重启后台网关
+pnpm run service:stop          # 临时停止后台网关（释放 8000 端口供 pnpm run dev 使用）
+pnpm run service:start         # 重新拉起后台网关
+pnpm run service:uninstall     # 停止后台网关并移除开机自启计划任务
+```
+
+修改 `apps/remote` 前端代码后执行 `pnpm run build:remote` 即可直接刷新 H5 页面生效；修改 `apps/gateway` 后端代码后执行 `pnpm run service:restart` 即可重新加载。
+
 ### 第一次投屏
 
 - **用手机或平板投屏**时，在浏览器打开 `http://<网关电脑的局域网 IP>:8000/`。例如，电脑的 IP 是 `192.168.1.10`，就打开 `http://192.168.1.10:8000/`。选择电视，粘贴视频页面链接，解析后选择视频投屏。
