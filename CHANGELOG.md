@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.1.5](https://github.com/bosens-China/SniffCast/compare/v0.1.4...v0.1.5) (2026-12-20)
+
+
+### 新功能
+
+* **gateway:** 新增本地投屏、静默自动连播、搜索历史与按集保留观看历史 ([9485155](https://github.com/bosens-China/SniffCast/commit/94851552688e9e0cba7f64a5a7e921e4eb876d76))
+* **remote:** 重构触控优先与 PC 解耦交互、接入真路由保活与本地投屏 ([a258ed5](https://github.com/bosens-China/SniffCast/commit/a258ed53f1c9ed424057be7d744ee85e86931fa4))
+* **shared:** 扩展本地投屏、自动连播与搜索历史类型及网关客户端接口 ([c0434ca](https://github.com/bosens-China/SniffCast/commit/c0434ca737b22386767403b30aa58f93669dbcc4))
+
+
+### 问题修复
+
+* **gateway:** 修复 Linux 下 mypy 对 daemon.py 平台分支 ignore 的误报 ([5255384](https://github.com/bosens-China/SniffCast/commit/5255384f579f1bbcb91cd6eb800ce7a7e59662c2))
+
+
+### 文档更新
+
+* 同步本地投屏、真路由保活、统一卡片与按集历史规范文档 ([c8ffc5d](https://github.com/bosens-China/SniffCast/commit/c8ffc5d47d879def964664dc7bb1a211308d96e4))
+
 ## [0.1.4](https://github.com/bosens-China/SniffCast/compare/v0.1.3...v0.1.4) (2026-12-20)
 
 
