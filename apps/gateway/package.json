@@ -1,6 +1,6 @@
 {
   "name": "@sniffcast/gateway",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "scripts": {
     "setup": "uv sync",

@@ -1,6 +1,6 @@
 [project]
 name = "sniffcast"
-version = "0.1.4"
+version = "0.1.5"
 description = "SniffCast - Local media casting gateway for DLNA TVs"
 requires-python = ">=3.11"
 dependencies = [
