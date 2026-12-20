@@ -8,7 +8,7 @@ import time
 import uuid
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 BASE_DIR = BACKEND_DIR.parent
@@ -41,6 +41,74 @@ def normalize_history_poster_url(raw_url: str | None) -> str | None:
     if parsed.scheme.lower() in ("http", "https") and parsed.netloc:
         return f"/api/catalog/poster?url={quote(cleaned, safe='')}"
     return None
+
+
+def _extract_youtube_id(raw_url: str | None) -> str:
+    cleaned = (raw_url or "").strip()
+    if not cleaned:
+        return ""
+    parsed = urlparse(cleaned)
+    host = (parsed.hostname or "").lower()
+    if "youtu.be" in host:
+        return parsed.path.lstrip("/").split("/", 1)[0]
+    if "youtube.com" in host:
+        vid = (parse_qs(parsed.query).get("v") or [""])[0].strip()
+        if vid:
+            return vid
+        parts = [p for p in parsed.path.split("/") if p]
+        if len(parts) >= 2 and parts[0] in ("shorts", "embed", "live"):
+            return parts[1]
+    return ""
+
+
+def _history_identity_key(item: dict[str, Any]) -> str:
+    source_type = str(item.get("source_type") or "").strip().lower()
+    raw_extra = item.get("extra")
+    extra: dict[str, Any] = raw_extra if isinstance(raw_extra, dict) else {}
+    url = str(item.get("url") or "").strip()
+
+    raw_cc = item.get("catalog_context") or extra.get("catalog_context")
+    if isinstance(raw_cc, dict):
+        series_key = str(raw_cc.get("series_key") or "").strip()
+        detail_url = str(raw_cc.get("detail_url") or "").strip()
+        episode_url = str(raw_cc.get("episode_url") or "").strip()
+        episode_label = str(raw_cc.get("episode_label") or "").strip()
+        base_key = (
+            f"series:{series_key}"
+            if series_key
+            else (f"detail:{detail_url}" if detail_url else "")
+        )
+        if base_key:
+            if episode_url:
+                return f"{base_key}:ep:{episode_url}"
+            if episode_label:
+                return f"{base_key}:label:{episode_label}"
+            return base_key
+
+    if source_type == "library" and extra.get("library_id"):
+        return f"library:{extra['library_id']}"
+    if source_type == "upload" and extra.get("upload_id"):
+        return f"upload:{extra['upload_id']}"
+    if source_type == "youtube":
+        vid = (
+            str(extra.get("video_id") or "").strip()
+            or _extract_youtube_id(str(extra.get("youtube_url") or ""))
+            or _extract_youtube_id(str(extra.get("upstream_url") or ""))
+            or _extract_youtube_id(url)
+        )
+        if vid:
+            return f"youtube:{vid}"
+
+    if source_type == "magnet":
+        info_hash = str(extra.get("info_hash") or "").strip().lower()
+        if info_hash:
+            file_index = extra.get("file_index")
+            return f"magnet:{info_hash}:{'' if file_index is None else file_index}"
+
+    upstream = str(extra.get("upstream_url") or "").strip()
+    if upstream:
+        return f"upstream:{upstream}"
+    return f"url:{url}"
 
 
 def write_json_atomic(path: Path, payload: Any) -> None:
@@ -130,10 +198,15 @@ class StateStore:
         if not isinstance(items, list):
             return []
         enriched: list[dict[str, Any]] = []
+        seen_keys: set[str] = set()
         for raw in items:
             if not isinstance(raw, dict):
                 continue
             item = dict(raw)
+            key = _history_identity_key(item)
+            if key in seen_keys:
+                continue
+            seen_keys.add(key)
             poster = normalize_history_poster_url(item.get("poster_url"))
             if not poster and item.get("source_type") == "youtube":
                 extra = item.get("extra")
@@ -142,6 +215,9 @@ class StateStore:
                     poster = normalize_history_poster_url(f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg")
             if poster:
                 item["poster_url"] = poster
+            extra_obj = item.get("extra")
+            if isinstance(extra_obj, dict) and isinstance(extra_obj.get("catalog_context"), dict):
+                item["catalog_context"] = extra_obj["catalog_context"]
             enriched.append(item)
         return enriched
 
@@ -160,10 +236,21 @@ class StateStore:
         items = self.list_history()
         now = int(time.time())
         norm_poster = normalize_history_poster_url(poster_url)
-        existing_idx = next((i for i, it in enumerate(items) if it.get("url") == url), None)
+        candidate_key = _history_identity_key(
+            {"url": url, "source_type": source_type, "extra": extra or {}}
+        )
+        existing_idx = next(
+            (
+                i
+                for i, it in enumerate(items)
+                if it.get("url") == url or _history_identity_key(it) == candidate_key
+            ),
+            None,
+        )
 
         if existing_idx is not None:
             entry = items.pop(existing_idx)
+            entry["url"] = url
             entry["title"] = title or entry.get("title") or url
             entry["source_type"] = source_type or entry.get("source_type", "direct")
             if position > 0:
@@ -216,6 +303,35 @@ class StateStore:
             return False
         write_json_atomic(HISTORY_FILE, new_items)
         return True
+
+    def clear_history(self) -> None:
+        write_json_atomic(HISTORY_FILE, [])
+
+    def attach_history_catalog_context(
+        self, media_url: str, catalog_context: dict[str, Any]
+    ) -> None:
+        clean_url = (media_url or "").strip()
+        if not clean_url or not catalog_context:
+            return
+        items = self.list_history()
+        idx = next((i for i, it in enumerate(items) if it.get("url") == clean_url), None)
+        if idx is None:
+            return
+        entry = items.pop(idx)
+        raw_extra = entry.get("extra")
+        extra: dict[str, Any] = dict(raw_extra) if isinstance(raw_extra, dict) else {}
+        extra["catalog_context"] = dict(catalog_context)
+        entry["extra"] = extra
+        entry["catalog_context"] = dict(catalog_context)
+        if not entry.get("poster_url") and catalog_context.get("poster_url"):
+            norm = normalize_history_poster_url(str(catalog_context.get("poster_url") or ""))
+            if norm:
+                entry["poster_url"] = norm
+        entry["updated_at"] = int(time.time())
+        new_key = _history_identity_key(entry)
+        deduped = [it for it in items if _history_identity_key(it) != new_key]
+        deduped.insert(0, entry)
+        write_json_atomic(HISTORY_FILE, deduped[:MAX_HISTORY_ITEMS])
 
 
 state_store = StateStore()

@@ -8,7 +8,7 @@ import time
 from datetime import timedelta
 from typing import Any, Awaitable, Callable
 
-from async_upnp_client.exceptions import UpnpError
+from async_upnp_client.exceptions import UpnpConnectionError, UpnpError
 from async_upnp_client.profiles.dlna import DmrDevice
 
 from backend.core.http import guess_mime_type
@@ -21,6 +21,9 @@ from backend.dlna.models import (
 )
 
 logger = logging.getLogger("sniffcast.dlna")
+
+_TRANSIENT_CONN_ERRORS = (UpnpConnectionError, OSError, asyncio.TimeoutError)
+_CONN_INTERRUPTED_MSG = "与投屏设备的连接被中断，请确认智能电视已开机且网络稳定后重试"
 
 
 async def execute_session_cast(
@@ -52,7 +55,7 @@ async def execute_session_cast(
             media_url=url,
             media_title=title or "SniffCast",
             override_mime_type=resolved_mime,
-            override_upnp_class="object.item.videoItem",
+            override_upnp_class="object.item.audioItem.musicTrack" if resolved_mime.startswith("audio/") else "object.item.videoItem",
             override_dlna_features="*",
         )
         if virtual_duration is not None and virtual_duration > 0:
@@ -67,20 +70,38 @@ async def execute_session_cast(
             url,
         )
         try:
-            await dmr.async_set_transport_uri(
-                media_url=url,
-                media_title=title or "SniffCast",
-                meta_data=didl_xml,
-            )
+            try:
+                await dmr.async_set_transport_uri(
+                    media_url=url,
+                    media_title=title or "SniffCast",
+                    meta_data=didl_xml,
+                )
+            except _TRANSIENT_CONN_ERRORS as exc:
+                logger.warning(
+                    "DLNA set_transport_uri transient error, retrying once for url=%s: %s",
+                    url,
+                    exc,
+                )
+                await asyncio.sleep(0.25)
+                await dmr.async_set_transport_uri(
+                    media_url=url,
+                    media_title=title or "SniffCast",
+                    meta_data=didl_xml,
+                )
             try:
                 await dmr.async_play()
             except Exception:
                 await asyncio.sleep(0.2)
                 await dmr.async_play()
+        except _TRANSIENT_CONN_ERRORS as exc:
+            logger.exception("DLNA cast connection interrupted for url=%s", url)
+            raise RuntimeError(_CONN_INTERRUPTED_MSG) from exc
         except Exception:
             logger.exception("DLNA cast failed for url=%s", url)
             raise
 
+        # A renderer can still report the previous clip's position on the first polls.
+        switching_local = source_type in ("library", "upload") and bool(session.media.url)
         session.media = PlaybackMedia(
             url=url,
             title=title or url,
@@ -93,8 +114,8 @@ async def execute_session_cast(
         )
         session.connected = True
         session.last_error = None
-        session.seek_guard_until = 0.0
-        session.seek_guard_target = 0.0
+        session.seek_guard_until = time.monotonic() + 5.0 if switching_local else 0.0
+        session.seek_guard_target = virtual_offset
         session.set_play_anchor(virtual_offset, running=True)
 
     return resolved_mime
@@ -145,9 +166,17 @@ async def poll_session_once(session: DevicePlaybackSession) -> None:
         if session.media.url and pos > 2.0 and now - session.last_history_save >= 5.0:
             state_store.update_history_progress(session.media.url, pos, dur)
             session.last_history_save = now
-    except (UpnpError, asyncio.TimeoutError, OSError) as exc:
+    except _TRANSIENT_CONN_ERRORS as exc:
         session.connected = False
-        session.last_error = f"与电视通信中断: {exc}"
+        session.last_error = _CONN_INTERRUPTED_MSG
+        logger.debug(
+            "DLNA poll connection interrupted for %s: %s",
+            session.info.name if session.info else "TV",
+            exc,
+        )
+    except UpnpError as exc:
+        session.connected = False
+        session.last_error = f"与投屏设备通信中断: {exc}"
     except Exception as exc:
         session.last_error = str(exc)
 

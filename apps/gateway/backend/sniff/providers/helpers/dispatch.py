@@ -232,6 +232,7 @@ async def cast_job_media(
             "extra": {
                 "stream_id": session.stream_id,
                 "upstream_url": target_url,
+                "page_url": job.url,
                 "format": session.format,
             },
         }
@@ -245,6 +246,7 @@ async def cast_job_media(
         "mime_type": media.get("mimeType"),
         "poster_url": resolved_poster,
         "source_type": "direct",
+        "extra": {"page_url": job.url},
     }
     if device_target:
         direct_kwargs["device_target"] = device_target

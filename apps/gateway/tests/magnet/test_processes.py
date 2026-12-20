@@ -9,11 +9,14 @@ import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from backend.core.process import CREATE_NO_WINDOW
 from backend.magnet.engine import MagnetEngine
 from backend.magnet.models import MuxSession
+from backend.magnet.streaming import ffmpeg as magnet_ffmpeg
 from backend.magnet.streaming.ffmpeg import (
     build_ffmpeg_burn_in_cmd,
     build_ffmpeg_soft_mux_cmd,
+    detect_ffmpeg_encoders,
     escape_ffmpeg_filter_path,
     select_burn_in_encoder,
 )
@@ -91,6 +94,26 @@ class TestFFmpegCommandConstruction(unittest.TestCase):
         )
         self.assertEqual(cmd_emb[cmd_emb.index("-c:v") + 1], "h264_amf")
         self.assertIn(":si=2", cmd_emb[cmd_emb.index("-vf") + 1])
+
+    def test_detect_ffmpeg_encoders_passes_create_no_window(self) -> None:
+        captured: dict[str, object] = {}
+
+        def fake_run(cmd: list[str], **kwargs: object) -> MagicMock:
+            captured["cmd"] = cmd
+            captured.update(kwargs)
+            proc = MagicMock()
+            proc.returncode = 0
+            proc.stdout = " V..... libx264\n V..... hevc_amf\n"
+            return proc
+
+        with (
+            patch.object(magnet_ffmpeg, "_CACHED_ENCODERS", None),
+            patch("backend.magnet.streaming.ffmpeg.subprocess.run", side_effect=fake_run),
+        ):
+            found = detect_ffmpeg_encoders(ffmpeg_bin="ffmpeg")
+
+        self.assertEqual(captured.get("creationflags"), CREATE_NO_WINDOW)
+        self.assertEqual(found, {"libx264", "hevc_amf"})
 
 
 class TestMagnetProxyEnvIsolation(unittest.TestCase):

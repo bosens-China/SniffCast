@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -16,9 +17,12 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from backend import __version__
 from backend.api.control import cleanup_other_engines, create_control_router, enrich_status
 from backend.api.gateway import create_gateway_router
+from backend.catalog.autonext import auto_next_manager
 from backend.catalog.routes import router as catalog_router
+from backend.catalog.service import catalog_service
 from backend.core.config import config_manager, configure_gateway_logging
 from backend.dlna.controller import dlna_controller
+from backend.local import routes as local_media
 from backend.magnet.engine import magnet_engine
 from backend.magnet.installer import torrserver_installer
 from backend.magnet.routes import router as magnet_router
@@ -119,8 +123,16 @@ async def _cleanup_other_engines(next_source_type: str, device_location: str | N
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     dlna_controller.add_listener(ws_manager.broadcast_status)
+    dlna_controller.add_listener(auto_next_manager.on_status_update)
     dlna_controller.set_status_enricher(_enrich_status)
     dlna_controller.set_before_cast_hook(_cleanup_other_engines)
+    auto_next_manager.configure(
+        sniff_mgr=sniff_manager,
+        proxy_mgr=proxy_manager,
+        dlna=dlna_controller,
+        mark_watched_fn=catalog_service.mark_episode_watched,
+        broadcast_fn=lambda: dlna_controller._broadcast_status(force=True),
+    )
     sniff_manager.set_event_broadcaster(ws_manager.broadcast_event)
     torrserver_installer.set_event_broadcaster(ws_manager.broadcast_event)
     host_power_service.set_event_broadcaster(ws_manager.broadcast_event)
@@ -130,6 +142,7 @@ async def lifespan(_app: FastAPI):
     except Exception as exc:
         logger.warning("Magnet engine startup skipped/failed: %r", exc)
     await youtube_engine.start()
+    media_cleanup = asyncio.create_task(local_media.cleanup_loop())
     if _is_dev_mode():
         logger.info("SniffCast dev gateway ready | API: %s (open H5 via Vite terminal URL)", config_manager.config.base_url())
     else:
@@ -137,13 +150,16 @@ async def lifespan(_app: FastAPI):
     try:
         yield
     finally:
+        await local_media.shutdown(media_cleanup)
         host_power_service.set_event_broadcaster(None)
         torrserver_installer.set_event_broadcaster(None)
         sniff_manager.set_event_broadcaster(None)
         dlna_controller.set_before_cast_hook(None)
         dlna_controller.set_status_enricher(None)
+        dlna_controller.remove_listener(auto_next_manager.on_status_update)
         dlna_controller.remove_listener(ws_manager.broadcast_status)
         for name, stopper in (
+            ("auto_next_manager", auto_next_manager.aclose),
             ("host_power_service", host_power_service.aclose),
             ("sniff_manager", sniff_manager.aclose),
             ("youtube_engine", youtube_engine.stop),
@@ -188,6 +204,7 @@ app.include_router(youtube_router)
 app.include_router(sniff_router)
 app.include_router(catalog_router)
 app.include_router(power_router)
+app.include_router(local_media.router)
 
 
 @app.websocket("/ws")
@@ -286,3 +303,24 @@ async def static_asset(asset_path: str) -> FileResponse:
     if not target.is_relative_to(assets_root) or not target.is_file():
         raise HTTPException(status_code=404, detail="静态资源不存在")
     return FileResponse(target)
+
+
+_SPA_RESERVED_PREFIXES = frozenset({"api", "proxy", "media", "ws", "assets", "icons"})
+
+
+@app.get("/{full_path:path}")
+async def spa_fallback(full_path: str) -> Response:
+    first_segment = full_path.split("/", 1)[0].lower()
+    last_segment = full_path.rsplit("/", 1)[-1]
+    if first_segment in _SPA_RESERVED_PREFIXES or "." in last_segment:
+        raise HTTPException(status_code=404, detail="资源不存在")
+    if _is_dev_mode():
+        return JSONResponse(
+            {
+                "mode": "dev",
+                "service": "sniffcast-gateway",
+                "message": "开发模式下后端仅提供 API 与流媒体服务，请使用 Vite 终端输出的实际地址访问前端页面。",
+                "health": "/api/health",
+            }
+        )
+    return FileResponse(_require_static("index.html"))

@@ -171,6 +171,14 @@ class DLNAPlaybackMixin:
         await control_session_mute(session, self._require_dmr(session), muted)
         return await self._finish_control(session)
 
+    def active_local_tokens(self) -> set[str]:
+        return {
+            session.media.url.partition("/media/local/")[2].split("/", 1)[0]
+            for session in (self._current_session(), *self._sessions.values())
+            if session.media.source_type in ("library", "upload") and session.media.url
+            and session.normalized_transport_state() in ("PLAYING", "PAUSED", "PAUSED_PLAYBACK", "TRANSITIONING")
+        }
+
     def _normalized_transport_state(self) -> str:
         return self._current_session().normalized_transport_state()
 

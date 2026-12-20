@@ -11,7 +11,13 @@ from fastapi.testclient import TestClient
 
 from backend import main
 from backend.catalog.cache import EpisodeProgressStore
-from backend.catalog.models import CatalogCard, CatalogEpisodeItem, CatalogYouTubeItem
+from backend.catalog.models import (
+    CatalogCard,
+    CatalogEpisodeItem,
+    CatalogMagnetItem,
+    CatalogYouTubeItem,
+    strip_season_suffix,
+)
 from backend.catalog.providers.cilixiong import CilixiongDetailMetadata, parse_cilixiong_detail_html
 from backend.catalog.providers.fourkvm import parse_4kvm_detail_html, parse_4kvm_hot_html
 from backend.catalog.providers.youtube import _search_youtube_sync, parse_youtube_search_entries, search_youtube
@@ -225,6 +231,32 @@ class CatalogMetadataAndYouTubeTests(unittest.TestCase):
             self.assertEqual(unmarked.watched_urls, ["https://www.4kvm.net/play/ep1"])
             self.assertEqual(unmarked.last_episode_url, "https://www.4kvm.net/play/ep1")
 
+    def test_strip_season_suffix_variants_and_non_seasonal_titles(self) -> None:
+        cases = [
+            ("庆余年 第二季", "庆余年"),
+            ("庆余年第二季", "庆余年"),
+            ("三体 第一季", "三体"),
+            ("权力的游戏 第八季", "权力的游戏"),
+            ("某剧 第12季", "某剧"),
+            ("庆余年 (第二季)", "庆余年"),
+            ("庆余年（第2季）", "庆余年"),
+            ("Dark Season 2", "Dark"),
+            ("Dark - Season 02", "Dark"),
+            ("Dark (Season 3)", "Dark"),
+            ("Dark S02", "Dark"),
+            ("Dark S2", "Dark"),
+            ("庆余年 S02", "庆余年"),
+            ("庆余年", "庆余年"),
+            ("流浪地球2", "流浪地球2"),
+            ("PS2", "PS2"),
+            ("第二十条", "第二十条"),
+            ("第二季", ""),
+            ("", ""),
+        ]
+        for raw, expected in cases:
+            with self.subTest(raw=raw):
+                self.assertEqual(strip_season_suffix(raw), expected)
+
 
 class CatalogYouTubeAndProgressServiceTests(unittest.IsolatedAsyncioTestCase):
     async def test_search_youtube_uses_gateway_route_resolver_and_invalidates_on_error(self) -> None:
@@ -378,6 +410,188 @@ class CatalogYouTubeAndProgressServiceTests(unittest.IsolatedAsyncioTestCase):
                 )
                 self.assertEqual(r_unmark.status_code, 200)
                 self.assertEqual(r_unmark.json()["watched_urls"], [])
+
+    async def test_youtube_paginated_search_and_spa_fallback_routes(self) -> None:
+        all_yt = [
+            CatalogYouTubeItem(
+                id=f"vid_{i:07d}",
+                title=f"视频 {i}",
+                url=f"https://www.youtube.com/watch?v=vid_{i:07d}",
+                duration_sec=1500,
+            )
+            for i in range(25)
+        ]
+
+        async def _fake_yt(query: str, *, limit: int = 18) -> list[CatalogYouTubeItem]:
+            return all_yt[:limit]
+
+        svc = CatalogService(cache_file=None, progress_file=None, check_torrserver=AsyncMock(return_value=True))
+        with (
+            patch("backend.catalog.service.search_4kvm", new=AsyncMock(return_value=[])),
+            patch("backend.catalog.service.search_cilixiong", new=AsyncMock(return_value=[])),
+            patch("backend.catalog.service.search_youtube", new=AsyncMock(side_effect=_fake_yt)),
+        ):
+            first = await svc.search("综艺")
+            self.assertEqual(len(first.youtube_items), 18)
+            self.assertTrue(first.youtube_has_more)
+
+            second = await svc.search_youtube_page("综艺", offset=18, limit=18)
+            self.assertEqual(len(second.items), 7)
+            self.assertFalse(second.has_more)
+            self.assertEqual(second.items[0].id, "vid_0000018")
+
+        with (
+            patch("backend.catalog.routes.catalog_service", svc),
+            patch("backend.main._is_dev_mode", return_value=True),
+            patch.object(main.dlna_controller, "start", new_callable=AsyncMock),
+            patch.object(main.dlna_controller, "stop", new_callable=AsyncMock),
+            patch.object(main.magnet_engine, "start", new_callable=AsyncMock),
+            patch.object(main.magnet_engine, "stop", new_callable=AsyncMock),
+            patch.object(main.youtube_engine, "start", new_callable=AsyncMock),
+            patch.object(main.youtube_engine, "stop", new_callable=AsyncMock),
+            patch.object(main.proxy_manager, "aclose", new_callable=AsyncMock),
+            TestClient(main.app) as client,
+        ):
+            r_page = client.get("/api/catalog/search/youtube?q=综艺&offset=18&limit=18")
+            self.assertEqual(r_page.status_code, 200)
+            self.assertEqual(len(r_page.json()["items"]), 7)
+            self.assertEqual(client.get("/search?q=demo").status_code, 200)
+            self.assertEqual(client.get("/detail?title=demo").status_code, 200)
+            self.assertEqual(client.get("/api/nonexistent").status_code, 404)
+            self.assertEqual(client.get("/missing.js").status_code, 404)
+
+    async def test_seasonal_4kvm_drama_falls_back_to_base_title_on_cilixiong(self) -> None:
+        s2_magnets = [
+            CatalogMagnetItem(
+                uri="magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                info_hash="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                display_name="庆余年.第二季.全36集.4K[74.8G]",
+                size_label="74.8G",
+            )
+        ]
+        cili_card = CatalogCard(
+            id="cilixiong:drama:100",
+            source="cilixiong",
+            title="庆余年",
+            year="2019",
+            rating="7.9",
+            detail_url="https://www.cilixiong.org/drama/100.html",
+            media_kind="drama",
+        )
+        cili_dark = CatalogCard(
+            id="cilixiong:drama:200",
+            source="cilixiong",
+            title="Dark",
+            year="2017",
+            rating="8.9",
+            detail_url="https://www.cilixiong.org/drama/200.html",
+            media_kind="drama",
+        )
+        seen_queries: list[str] = []
+
+        async def _fake_search_cili(_base_url: str, query: str) -> list[CatalogCard]:
+            seen_queries.append(query)
+            if query == "庆余年":
+                return [cili_card]
+            if query in ("Dark Season 2", "Dark"):
+                return [cili_dark]
+            return []
+
+        svc = CatalogService(cache_file=None, progress_file=None, check_torrserver=AsyncMock(return_value=True))
+        with (
+            patch("backend.catalog.service.validate_public_http_url_async", new=AsyncMock(side_effect=lambda u: u)),
+            patch("backend.catalog.service.fetch_4kvm_detail", new=AsyncMock(return_value=("第二季简介", [], [2]))),
+            patch("backend.catalog.service.search_cilixiong", new=AsyncMock(side_effect=_fake_search_cili)),
+            patch(
+                "backend.catalog.service.fetch_cilixiong_detail",
+                new=AsyncMock(return_value=(s2_magnets, CilixiongDetailMetadata(synopsis="庆余年系列完整简介"))),
+            ),
+        ):
+            detail = await svc.resolve_item(
+                title="庆余年 第二季",
+                source="4kvm",
+                detail_url="https://www.4kvm.net/play/qyn2",
+                year="2024",
+            )
+            self.assertEqual(seen_queries, ["庆余年 第二季", "庆余年"])
+            self.assertEqual(len(detail.magnet_links), 1)
+            self.assertEqual(detail.magnet_links[0].size_label, "74.8G")
+            self.assertEqual(detail.rating, "7.9")
+            self.assertEqual(detail.year, "2024")
+            self.assertEqual(detail.synopsis, "庆余年系列完整简介")
+
+            # Score < 45 on full seasonal title ("Dark Season 2" 2019 vs "Dark" 2017 scores 43) also falls back cleanly
+            seen_queries.clear()
+            dark_detail = await svc.resolve_item(
+                title="Dark Season 2",
+                source="4kvm",
+                detail_url="https://www.4kvm.net/play/dark2",
+                year="2019",
+            )
+            self.assertEqual(seen_queries, ["Dark Season 2", "Dark"])
+            self.assertEqual(len(dark_detail.magnet_links), 1)
+            self.assertEqual(dark_detail.rating, "8.9")
+
+            # Non-seasonal title returning no match should not issue a duplicate search
+            seen_queries.clear()
+            miss = await svc.resolve_item(
+                title="冷门新剧",
+                source="4kvm",
+                detail_url="https://www.4kvm.net/play/unknown",
+                year="2025",
+            )
+            self.assertEqual(seen_queries, ["冷门新剧"])
+            self.assertEqual(miss.magnet_links, [])
+
+    async def test_search_history_persistence_dedup_and_routes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            hist_file = Path(tmp) / "search_history.json"
+            svc = CatalogService(
+                cache_file=None,
+                progress_file=None,
+                search_history_file=hist_file,
+                check_torrserver=AsyncMock(return_value=True),
+            )
+            with (
+                patch("backend.catalog.service.search_4kvm", new=AsyncMock(return_value=[])),
+                patch("backend.catalog.service.search_cilixiong", new=AsyncMock(return_value=[])),
+                patch("backend.catalog.service.search_youtube", new=AsyncMock(return_value=[])),
+            ):
+                await svc.search("庆余年")
+                await svc.search("Interstellar")
+                await svc.search("interstellar")
+
+            reloaded = CatalogService(
+                cache_file=None,
+                progress_file=None,
+                search_history_file=hist_file,
+                check_torrserver=AsyncMock(return_value=True),
+            )
+            listed = reloaded.list_search_history()
+            self.assertEqual([it.query for it in listed.items], ["interstellar", "庆余年"])
+
+            with (
+                patch("backend.catalog.routes.catalog_service", reloaded),
+                patch.object(main.dlna_controller, "start", new_callable=AsyncMock),
+                patch.object(main.dlna_controller, "stop", new_callable=AsyncMock),
+                patch.object(main.magnet_engine, "start", new_callable=AsyncMock),
+                patch.object(main.magnet_engine, "stop", new_callable=AsyncMock),
+                patch.object(main.youtube_engine, "start", new_callable=AsyncMock),
+                patch.object(main.youtube_engine, "stop", new_callable=AsyncMock),
+                patch.object(main.proxy_manager, "aclose", new_callable=AsyncMock),
+                TestClient(main.app) as client,
+            ):
+                r_get = client.get("/api/catalog/search-history")
+                self.assertEqual(r_get.status_code, 200)
+                self.assertEqual([it["query"] for it in r_get.json()["items"]], ["interstellar", "庆余年"])
+
+                r_del_one = client.delete("/api/catalog/search-history?q=庆余年")
+                self.assertEqual(r_del_one.status_code, 200)
+                self.assertEqual([it["query"] for it in r_del_one.json()["items"]], ["interstellar"])
+
+                r_del_all = client.delete("/api/catalog/search-history")
+                self.assertEqual(r_del_all.status_code, 200)
+                self.assertEqual(r_del_all.json()["items"], [])
 
 
 if __name__ == "__main__":

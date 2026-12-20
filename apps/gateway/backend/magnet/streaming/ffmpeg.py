@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 
+from backend.core.process import CREATE_NO_WINDOW
 from backend.magnet.metadata.subtitles import _LANG_TO_ISO3
 
 logger = logging.getLogger("sniffcast.magnet")
@@ -48,6 +49,7 @@ def detect_ffmpeg_encoders(ffmpeg_bin: str | None = None) -> set[str]:
             text=True,
             timeout=5,
             check=False,
+            creationflags=CREATE_NO_WINDOW,
         )
         if proc.returncode == 0:
             for name in ("hevc_amf", "h264_amf", "av1_amf", "libx264", "libx265"):

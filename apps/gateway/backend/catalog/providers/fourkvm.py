@@ -26,6 +26,7 @@ _TAG_STRIP_RE = re.compile(r"<[^>]+>")
 _PLAY_PATH_RE = re.compile(r"(?:https?://[^/]+)?(/play/([A-Za-z0-9_-]+))", re.I)
 _IS_EP_ACTIVE_RE = re.compile(r"isEpisodeActive\(\s*(\d+)\s*,\s*(\d+)\s*\)", re.I)
 _EP_NUM_RE = re.compile(r"(\d+)")
+_SEASON_TITLE_RE = re.compile(r"(?:第\s*[一二三四五六七八九十\d]+\s*季|\bseason\s*\d+\b|\bS0?\d+\b)", re.I)
 
 
 def _clean_text(raw: str) -> str:
@@ -100,7 +101,12 @@ def _parse_cards_from_html(
         elif _VIP_RE.search(inner):
             badge = "VIP"
 
-        media_kind: CatalogMediaKind = "drama" if ("集" in badge or "期" in badge) else "movie"
+        if "集" in badge or "期" in badge or _SEASON_TITLE_RE.search(title):
+            media_kind: CatalogMediaKind = "drama"
+        elif badge.upper() in ("HD", "TC", "BD", "4K") or badge in ("超清", "高清"):
+            media_kind = "movie"
+        else:
+            media_kind = "unknown"
         seen.add(play_id)
         cards.append(
             CatalogCard(

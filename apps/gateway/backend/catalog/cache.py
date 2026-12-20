@@ -7,7 +7,7 @@ from collections import OrderedDict
 from pathlib import Path
 from typing import Any, Generic, TypeVar
 
-from backend.catalog.models import CatalogWatchedProgress
+from backend.catalog.models import CatalogSearchHistoryItem, CatalogWatchedProgress
 from backend.core.storage import read_json, write_json_atomic
 
 T = TypeVar("T")
@@ -282,3 +282,74 @@ class EpisodeProgressStore:
         self._entries.move_to_end(clean_key)
         self._persist()
         return updated.model_copy(deep=True)
+
+
+class SearchHistoryStore:
+    """Bounded, case-insensitive deduplicated search history persisted on the gateway."""
+
+    def __init__(self, history_file: Path | None, *, max_items: int = 20) -> None:
+        self._history_file = history_file
+        self._max_items = max(1, int(max_items))
+        self._items: list[CatalogSearchHistoryItem] = []
+        self._loaded = False
+
+    def _ensure_loaded(self) -> None:
+        if self._loaded:
+            return
+        self._loaded = True
+        if self._history_file is None or not self._history_file.exists():
+            return
+        raw = read_json(self._history_file, None)
+        entries = raw.get("items") if isinstance(raw, dict) else raw
+        if not isinstance(entries, list):
+            return
+        seen: set[str] = set()
+        loaded: list[CatalogSearchHistoryItem] = []
+        for item in entries:
+            if not isinstance(item, dict):
+                continue
+            q = str(item.get("query") or "").strip()
+            if not q or len(q) > 120:
+                continue
+            key = q.lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            loaded.append(CatalogSearchHistoryItem(query=q, updated_at=float(item.get("updated_at") or 0.0)))
+            if len(loaded) >= self._max_items:
+                break
+        self._items = loaded
+
+    def _persist(self) -> None:
+        if self._history_file is None:
+            return
+        payload = {"version": 1, "items": [it.model_dump() for it in self._items]}
+        write_json_atomic(self._history_file, payload)
+
+    def list_items(self) -> list[CatalogSearchHistoryItem]:
+        self._ensure_loaded()
+        return [it.model_copy(deep=True) for it in self._items]
+
+    def record(self, query: str) -> list[CatalogSearchHistoryItem]:
+        self._ensure_loaded()
+        clean = (query or "").strip()
+        if not clean or len(clean) > 120:
+            return self.list_items()
+        lower = clean.lower()
+        self._items = [it for it in self._items if it.query.lower() != lower]
+        self._items.insert(0, CatalogSearchHistoryItem(query=clean, updated_at=time.time()))
+        if len(self._items) > self._max_items:
+            self._items = self._items[: self._max_items]
+        self._persist()
+        return self.list_items()
+
+    def delete(self, query: str | None = None) -> list[CatalogSearchHistoryItem]:
+        self._ensure_loaded()
+        clean = (query or "").strip()
+        if not clean:
+            self._items = []
+        else:
+            lower = clean.lower()
+            self._items = [it for it in self._items if it.query.lower() != lower]
+        self._persist()
+        return self.list_items()

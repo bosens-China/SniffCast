@@ -7,14 +7,18 @@ import time
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from async_upnp_client.exceptions import UpnpConnectionError
+
 from backend import main
 from backend.dlna.controller import DLNAController
 from backend.dlna.models import (
+    DevicePlaybackSession,
     PlaybackMedia,
     inject_duration_into_didl,
     inject_subtitle_into_didl,
 )
 from backend.dlna.models import format_didl_duration as _format_didl_duration
+from backend.dlna.session.transport import execute_session_cast, poll_session_once
 
 
 class TestDlnaDidlDurationAndElapsedFallback(unittest.TestCase):
@@ -223,6 +227,102 @@ class TestDlnaDidlDurationAndElapsedFallback(unittest.TestCase):
         health_state.update(speed_bps=0)
         asyncio.run(ctrl._broadcast_status())
         self.assertEqual(len(received), 5)
+
+
+class TestDlnaTransportTransientRetry(unittest.TestCase):
+    @staticmethod
+    def _make_session() -> tuple[DevicePlaybackSession, MagicMock]:
+        dmr = MagicMock()
+        dmr.transport_state = "STOPPED"
+        dmr.construct_play_media_metadata = AsyncMock(
+            return_value=(
+                '<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/">'
+                '<item id="0"><res protocolInfo="http-get:*:video/mp4:*">'
+                "http://192.168.31.240:8000/v.mp4</res></item></DIDL-Lite>"
+            )
+        )
+        dmr.async_set_transport_uri = AsyncMock(return_value=None)
+        dmr.async_play = AsyncMock(return_value=None)
+        session = DevicePlaybackSession()
+        session.dmr = dmr
+        return session, dmr
+
+    def test_set_transport_uri_retries_once_on_transient_error_and_succeeds(self) -> None:
+        session, dmr = self._make_session()
+        transient = UpnpConnectionError("('ClientOSError(22, \"reset\", None, 64, None)', None)")
+        dmr.async_set_transport_uri = AsyncMock(side_effect=[transient, None])
+
+        with patch("backend.dlna.session.transport.asyncio.sleep", new_callable=AsyncMock) as m_sleep:
+            mime = asyncio.run(
+                execute_session_cast(
+                    session,
+                    "http://192.168.31.240:8000/v.mp4",
+                    "Test Video",
+                    mime_type="video/mp4",
+                )
+            )
+
+        self.assertEqual(mime, "video/mp4")
+        self.assertEqual(dmr.async_set_transport_uri.await_count, 2)
+        m_sleep.assert_awaited_once_with(0.25)
+        dmr.async_play.assert_awaited_once()
+        self.assertTrue(session.connected)
+
+    def test_set_transport_uri_raises_friendly_error_after_retry_exhausted(self) -> None:
+        session, dmr = self._make_session()
+        raw_err = "ClientOSError(22, '指定的网络名不再可用。', None, 64, None)"
+        dmr.async_set_transport_uri = AsyncMock(
+            side_effect=[
+                UpnpConnectionError(raw_err),
+                UpnpConnectionError(raw_err),
+            ]
+        )
+
+        with (
+            patch("backend.dlna.session.transport.asyncio.sleep", new_callable=AsyncMock) as m_sleep,
+            self.assertRaises(RuntimeError) as ctx,
+        ):
+            asyncio.run(
+                execute_session_cast(
+                    session,
+                    "http://192.168.31.240:8000/v.mp4",
+                    "Test Video",
+                    mime_type="video/mp4",
+                )
+            )
+
+        self.assertEqual(dmr.async_set_transport_uri.await_count, 2)
+        m_sleep.assert_awaited_once_with(0.25)
+        dmr.async_play.assert_not_awaited()
+        self.assertIn("投屏设备", str(ctx.exception))
+        self.assertNotIn("ClientOSError", str(ctx.exception))
+
+    def test_set_transport_uri_retries_on_oserror_and_timeout(self) -> None:
+        for err in (ConnectionResetError(64, "reset"), asyncio.TimeoutError()):
+            session, dmr = self._make_session()
+            dmr.async_set_transport_uri = AsyncMock(side_effect=[err, None])
+            with patch("backend.dlna.session.transport.asyncio.sleep", new_callable=AsyncMock) as m_sleep:
+                asyncio.run(
+                    execute_session_cast(
+                        session,
+                        "http://192.168.31.240:8000/v.mp4",
+                        "Test Video",
+                        mime_type="video/mp4",
+                    )
+                )
+            self.assertEqual(dmr.async_set_transport_uri.await_count, 2)
+            m_sleep.assert_awaited_once_with(0.25)
+
+    def test_poll_session_once_masks_raw_upnp_connection_error(self) -> None:
+        session, dmr = self._make_session()
+        dmr.async_update = AsyncMock(
+            side_effect=UpnpConnectionError("ClientOSError(22, '指定的网络名不再可用。', None, 64, None)")
+        )
+        asyncio.run(poll_session_once(session))
+        self.assertFalse(session.connected)
+        self.assertIsNotNone(session.last_error)
+        self.assertIn("投屏设备", session.last_error or "")
+        self.assertNotIn("ClientOSError", session.last_error or "")
 
 
 if __name__ == "__main__":

@@ -20,6 +20,7 @@ from backend.api.schemas import (
     VolumeRequest,
 )
 from backend.api.test_media import TEST_MEDIA_DIR, ensure_test_media
+from backend.catalog.autonext import auto_next_manager
 from backend.core.config import config_manager
 from backend.core.http import serve_file
 from backend.dlna.controller import DLNAController
@@ -52,6 +53,7 @@ def enrich_status(
     )
     if health and resume_failed and not health.get("hint"):
         health["hint"] = "未能恢复播放进度，请手动拖动进度条。"
+    enriched["catalog_context"] = auto_next_manager.get_context_for_status(enriched)
     return enriched
 
 
@@ -186,6 +188,7 @@ def create_control_router(
         current = _call_with_target(ctrl.get_status, target=target)
         dev_loc = (current.get("device") or {}).get("location") if isinstance(current, dict) else None
         source_type = (current.get("media") or {}).get("source_type") if isinstance(current, dict) else None
+        auto_next_manager.clear_device(dev_loc)
 
         if source_type == "youtube" or not ctrl.has_other_device_with_source_type(
             "youtube", exclude_location=dev_loc

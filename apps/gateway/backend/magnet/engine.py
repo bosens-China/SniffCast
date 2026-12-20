@@ -270,6 +270,7 @@ class MagnetEngine(TorrServerMixin, MagnetMuxMixin):
                 "source_type": "magnet",
                 "extra": {
                     "info_hash": meta.info_hash,
+                    "magnet_uri": magnet_uri,
                     "file_index": chosen_index,
                     "subtitle_mode": subtitle_mode,
                 },

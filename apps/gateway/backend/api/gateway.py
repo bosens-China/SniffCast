@@ -162,6 +162,11 @@ def create_gateway_router(
     async def get_history() -> dict[str, Any]:
         return {"items": state_store.list_history()}
 
+    @router.delete("/api/history")
+    async def clear_history() -> JSONResponse:
+        state_store.clear_history()
+        return JSONResponse({"ok": True, "items": []})
+
     @router.delete("/api/history/{item_id}")
     async def delete_history(item_id: str) -> JSONResponse:
         if not state_store.delete_history(item_id):

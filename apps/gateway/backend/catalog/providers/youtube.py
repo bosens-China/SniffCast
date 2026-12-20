@@ -17,8 +17,11 @@ _YOUTUBE_VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
 _YOUTUBE_CHANNEL_ID_RE = re.compile(r"^UC[A-Za-z0-9_-]{22}$")
 _CHANNEL_URL_MARKERS = ("/channel/", "/c/", "/user/", "youtube.com/@")
 
-YOUTUBE_SEARCH_TIMEOUT_SEC = 10.0
-YOUTUBE_SEARCH_RETRY_TIMEOUT_SEC = 6.0
+YOUTUBE_SEARCH_TIMEOUT_SEC = 12.0
+YOUTUBE_SEARCH_RETRY_TIMEOUT_SEC = 8.0
+YOUTUBE_DEFAULT_PAGE_SIZE = 18
+YOUTUBE_MAX_RESULTS = 72
+YOUTUBE_FETCH_BUFFER = 8
 
 
 def _safe_int(value: Any) -> int:
@@ -130,17 +133,19 @@ def _search_youtube_sync(query: str, limit: int, proxy_url: str | None) -> list[
     return list(entries) if isinstance(entries, list) else []
 
 
-async def search_youtube(query: str, *, limit: int = 12) -> list[CatalogYouTubeItem]:
+async def search_youtube(query: str, *, limit: int = YOUTUBE_DEFAULT_PAGE_SIZE) -> list[CatalogYouTubeItem]:
     """Search YouTube via yt-dlp extract_flat with bounded timeout and route invalidation retry."""
     clean_q = (query or "").strip()
     if not clean_q:
         return []
-    safe_limit = max(1, min(24, int(limit)))
+    safe_limit = max(1, min(YOUTUBE_MAX_RESULTS + 1, int(limit)))
+    fetch_count = min(YOUTUBE_MAX_RESULTS + YOUTUBE_FETCH_BUFFER, safe_limit + YOUTUBE_FETCH_BUFFER)
+    timeout_sec = YOUTUBE_SEARCH_TIMEOUT_SEC + (4.0 if fetch_count > 30 else 0.0)
     proxy_url, _route = await _resolve_youtube_route()
     try:
         entries = await asyncio.wait_for(
-            asyncio.to_thread(_search_youtube_sync, clean_q, safe_limit, proxy_url),
-            timeout=YOUTUBE_SEARCH_TIMEOUT_SEC,
+            asyncio.to_thread(_search_youtube_sync, clean_q, fetch_count, proxy_url),
+            timeout=timeout_sec,
         )
     except Exception:
         invalidate_http_route(YOUTUBE_ROUTE_PROBE_URL, prefer_direct=False)
@@ -148,7 +153,7 @@ async def search_youtube(query: str, *, limit: int = 12) -> list[CatalogYouTubeI
         if next_proxy == proxy_url:
             raise
         entries = await asyncio.wait_for(
-            asyncio.to_thread(_search_youtube_sync, clean_q, safe_limit, next_proxy),
-            timeout=YOUTUBE_SEARCH_RETRY_TIMEOUT_SEC,
+            asyncio.to_thread(_search_youtube_sync, clean_q, fetch_count, next_proxy),
+            timeout=YOUTUBE_SEARCH_RETRY_TIMEOUT_SEC + (3.0 if fetch_count > 30 else 0.0),
         )
     return parse_youtube_search_entries(entries, limit=safe_limit)

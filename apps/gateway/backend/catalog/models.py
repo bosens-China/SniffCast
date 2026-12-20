@@ -17,6 +17,17 @@ CatalogMediaKind = Literal["movie", "drama", "unknown"]
 
 _ROMAN_TRANSLATIONS = str.maketrans({"Ⅰ": "1", "Ⅱ": "2", "Ⅲ": "3", "Ⅳ": "4", "Ⅴ": "5"})
 _PUNCT_RE = re.compile(r"[\s\-_:：·,，.。!?！？/\\()（）\[\]【】'\"`]+")
+_SEASON_TOKEN_PATTERN = r"(?:第\s*[一二三四五六七八九十\d]+\s*季|(?<![A-Za-z0-9])(?:season\s*\d+|s0?\d+))"
+_SEASON_SUFFIX_RE = re.compile(
+    rf"[\s\-_:：·/]*(?:"
+    rf"\(\s*{_SEASON_TOKEN_PATTERN}\s*\)"
+    rf"|（\s*{_SEASON_TOKEN_PATTERN}\s*）"
+    rf"|\[\s*{_SEASON_TOKEN_PATTERN}\s*\]"
+    rf"|【\s*{_SEASON_TOKEN_PATTERN}\s*】"
+    rf"|{_SEASON_TOKEN_PATTERN}"
+    rf")\s*$",
+    re.IGNORECASE,
+)
 
 
 def _format_origin(scheme: str, hostname: str, port: int | None) -> str:
@@ -84,6 +95,14 @@ def normalize_title_for_match(title: str) -> str:
     text = re.sub(r"\bii\b", "2", text)
     text = re.sub(r"\biii\b", "3", text)
     return _PUNCT_RE.sub("", text)
+
+
+def strip_season_suffix(title: str) -> str:
+    """Strip a trailing seasonal suffix (e.g. '第二季', 'Season 2', 'S02') from a drama title."""
+    cleaned = (title or "").strip()
+    if not cleaned:
+        return ""
+    return _SEASON_SUFFIX_RE.sub("", cleaned).strip()
 
 
 def title_match_score(target_title: str, candidate_title: str, target_year: str = "", candidate_year: str = "") -> int:
@@ -273,8 +292,67 @@ class CatalogSearchResponse(BaseModel):
     online_items: list[CatalogCard] = Field(default_factory=list)
     magnet_items: list[CatalogCard] = Field(default_factory=list)
     youtube_items: list[CatalogYouTubeItem] = Field(default_factory=list)
+    youtube_has_more: bool = False
     errors: dict[str, str] = Field(default_factory=dict)
     torrserver_available: bool = False
+
+
+class CatalogYouTubePageResponse(BaseModel):
+    query: str
+    offset: int = 0
+    limit: int = 18
+    items: list[CatalogYouTubeItem] = Field(default_factory=list)
+    has_more: bool = False
+    error: str | None = None
+
+
+class CatalogSearchHistoryItem(BaseModel):
+    query: str
+    updated_at: float = 0.0
+
+
+class CatalogSearchHistoryResponse(BaseModel):
+    items: list[CatalogSearchHistoryItem] = Field(default_factory=list)
+
+
+def resolve_catalog_source_origin(
+    clean_title: str, clean_url: str, raw_source: str, url_4kvm: str, url_cilixiong: str
+) -> str:
+    """Infer and validate the configured catalog source origin for a detail request."""
+    resolved = raw_source.strip()
+    if clean_url:
+        if not resolved:
+            resolved = (
+                "4kvm"
+                if url_matches_origin(clean_url, url_4kvm)
+                else "cilixiong"
+                if url_matches_origin(clean_url, url_cilixiong)
+                else ""
+            )
+        if resolved == "4kvm" and not url_matches_origin(clean_url, url_4kvm):
+            raise ValueError("详情链接域名与已配置的 4k影视 站点不一致")
+        if resolved == "cilixiong" and not url_matches_origin(clean_url, url_cilixiong):
+            raise ValueError("详情链接域名与已配置的磁力熊站点不一致")
+    if not clean_title and not (resolved in ("4kvm", "cilixiong") and clean_url):
+        raise ValueError("请提供影片标题或已配置站点的有效详情链接")
+    return resolved
+
+
+def build_youtube_page_response(
+    query: str,
+    all_items: list[CatalogYouTubeItem],
+    *,
+    offset: int,
+    limit: int,
+    exhausted: bool,
+    max_results: int,
+) -> CatalogYouTubePageResponse:
+    target_end = min(max_results, offset + limit)
+    sliced = all_items[offset:target_end]
+    has_more = (not exhausted or len(all_items) > target_end) and target_end < max_results
+    return CatalogYouTubePageResponse(
+        query=query, offset=offset, limit=limit, items=sliced, has_more=has_more
+    )
 
 
 class CatalogDetailResponse(BaseModel):

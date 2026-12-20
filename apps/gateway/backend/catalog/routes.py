@@ -5,15 +5,19 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import Response
 
+from backend.catalog.autonext import CatalogPlaybackContextRequest, auto_next_manager
 from backend.catalog.models import (
     CatalogDetailResponse,
     CatalogFeedKind,
     CatalogFeedResponse,
+    CatalogSearchHistoryResponse,
     CatalogSearchResponse,
     CatalogWatchedProgress,
     CatalogWatchedRequest,
+    CatalogYouTubePageResponse,
 )
 from backend.catalog.service import catalog_service
+from backend.dlna.controller import dlna_controller
 from backend.sniff.models import SsrfBlockedError
 
 router = APIRouter(prefix="/api/catalog", tags=["catalog"])
@@ -36,6 +40,30 @@ async def search_catalog(
     if not query:
         raise HTTPException(status_code=400, detail="请输入要搜索的影片名称")
     return await catalog_service.search(query)
+
+
+@router.get("/search-history", response_model=CatalogSearchHistoryResponse)
+async def list_catalog_search_history() -> CatalogSearchHistoryResponse:
+    return catalog_service.list_search_history()
+
+
+@router.delete("/search-history", response_model=CatalogSearchHistoryResponse)
+async def delete_catalog_search_history(
+    q: str | None = Query(default=None, max_length=120),
+) -> CatalogSearchHistoryResponse:
+    return catalog_service.delete_search_history(q)
+
+
+@router.get("/search/youtube", response_model=CatalogYouTubePageResponse)
+async def search_catalog_youtube(
+    q: str = Query(default="", max_length=120),
+    offset: int = Query(default=0, ge=0, le=72),
+    limit: int = Query(default=18, ge=1, le=24),
+) -> CatalogYouTubePageResponse:
+    query = q.strip()
+    if not query:
+        raise HTTPException(status_code=400, detail="请输入要搜索的影片名称")
+    return await catalog_service.search_youtube_page(query, offset=offset, limit=limit)
 
 
 @router.get("/resolve", response_model=CatalogDetailResponse)
@@ -75,6 +103,21 @@ async def mark_catalog_episode_watched(req: CatalogWatchedRequest) -> CatalogWat
             episode_label=req.episode_label,
             watched=req.watched,
         )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/playback-context")
+async def set_catalog_playback_context(req: CatalogPlaybackContextRequest) -> dict[str, object]:
+    status = dlna_controller.get_status(req.device_target) if req.device_target else dlna_controller.get_status()
+    dev = status.get("device") if isinstance(status, dict) else None
+    dev_loc = str(dev.get("location") or "").strip() if isinstance(dev, dict) else ""
+    if not dev_loc:
+        raise HTTPException(status_code=400, detail="当前未连接投屏设备")
+    try:
+        ctx = auto_next_manager.set_context(req, device_location=dev_loc)
+        await dlna_controller._broadcast_status(force=True)
+        return {"ok": True, "catalog_context": ctx}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

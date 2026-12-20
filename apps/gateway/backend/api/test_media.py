@@ -6,6 +6,7 @@ import asyncio
 import shutil
 from pathlib import Path
 
+from backend.core.process import CREATE_NO_WINDOW
 from backend.core.storage import DATA_DIR
 
 TEST_MEDIA_DIR = DATA_DIR / "test_media"
@@ -75,6 +76,7 @@ async def ensure_test_media(mode: str = "mp4") -> dict[str, Path]:
             *cmd,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            creationflags=CREATE_NO_WINDOW,
         )
         _, stderr = await proc.communicate()
         if proc.returncode != 0:
@@ -112,6 +114,7 @@ async def ensure_test_media(mode: str = "mp4") -> dict[str, Path]:
             *cmd,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            creationflags=CREATE_NO_WINDOW,
         )
         _, stderr = await proc.communicate()
         if proc.returncode != 0:

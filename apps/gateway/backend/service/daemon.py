@@ -3,17 +3,21 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import logging
 import os
 import shutil
+import subprocess
 import sys
 import time
 import uuid
-from typing import IO
+from pathlib import Path
+from typing import IO, Any
 
 import uvicorn
 
 from backend.core.config import config_manager, configure_gateway_logging
+from backend.core.process import CREATE_NO_WINDOW
 from backend.service.runtime import (
     GATEWAY_DIR,
     STATIC_INDEX_FILE,
@@ -28,6 +32,14 @@ from backend.service.runtime import (
 )
 
 _DEVNULL_HANDLES: list[IO[str]] = []
+_DAEMON_WORKER_ENV = "SNIFFCAST_DAEMON_WORKER"
+_CREATIONFLAGS_POS_INDEX = 13  # `creationflags` index in `Popen.__init__(self, *pos_args, **kwargs)`
+_CONSOLE_CREATION_FLAGS = (
+    CREATE_NO_WINDOW
+    | getattr(subprocess, "CREATE_NEW_CONSOLE", 0)
+    | getattr(subprocess, "DETACHED_PROCESS", 0)
+)
+_ORIG_POPEN_INIT: Any | None = None
 
 
 def ensure_windowless_streams() -> None:
@@ -40,6 +52,113 @@ def ensure_windowless_streams() -> None:
         handle = open(os.devnull, "w", encoding="utf-8")  # noqa: SIM115
         _DEVNULL_HANDLES.append(handle)
         sys.stderr = handle
+
+
+def install_windowless_subprocess_guard() -> bool:
+    """Default `creationflags |= CREATE_NO_WINDOW` in-place on `subprocess.Popen.__init__` on Windows.
+
+    Patches `__init__` in-place (instead of replacing `subprocess.Popen`) so existing subclasses
+    such as `asyncio.windows_utils.Popen` (Playwright driver) and `yt_dlp.utils.Popen` inherit
+    the guard while preserving explicit `CREATE_NEW_CONSOLE` / `DETACHED_PROCESS` and GUI apps.
+    """
+    global _ORIG_POPEN_INIT
+    if sys.platform != "win32" or CREATE_NO_WINDOW == 0 or _ORIG_POPEN_INIT is not None:
+        return False
+
+    orig_init: Any = subprocess.Popen.__init__
+    _ORIG_POPEN_INIT = orig_init
+
+    @functools.wraps(orig_init)
+    def _windowless_popen_init(self: Any, *pos_args: Any, **kwargs: Any) -> None:
+        if len(pos_args) > _CREATIONFLAGS_POS_INDEX:
+            raw_flags = pos_args[_CREATIONFLAGS_POS_INDEX]
+            flags = 0 if raw_flags is None else int(raw_flags)
+            if (flags & _CONSOLE_CREATION_FLAGS) == 0:
+                patched = list(pos_args)
+                patched[_CREATIONFLAGS_POS_INDEX] = flags | CREATE_NO_WINDOW
+                pos_args = tuple(patched)
+        else:
+            raw_flags = kwargs.get("creationflags", 0)
+            flags = 0 if raw_flags is None else int(raw_flags)
+            if (flags & _CONSOLE_CREATION_FLAGS) == 0:
+                kwargs["creationflags"] = flags | CREATE_NO_WINDOW
+        orig_init(self, *pos_args, **kwargs)
+
+    subprocess.Popen.__init__ = _windowless_popen_init  # type: ignore[method-assign]
+    return True
+
+
+def uninstall_windowless_subprocess_guard() -> bool:
+    """Restore original `subprocess.Popen.__init__` if patched by `install_windowless_subprocess_guard`."""
+    global _ORIG_POPEN_INIT
+    if _ORIG_POPEN_INIT is None:
+        return False
+    subprocess.Popen.__init__ = _ORIG_POPEN_INIT  # type: ignore[method-assign]
+    _ORIG_POPEN_INIT = None
+    return True
+
+
+def resolve_worker_python_executable(
+    *,
+    executable: str | Path | None = None,
+    gateway_dir: Path = GATEWAY_DIR,
+) -> Path | None:
+    """Locate sibling `python.exe` for headless worker delegation from `pythonw.exe` on Windows."""
+    current = Path(sys.executable if executable is None else executable)
+    candidates = (
+        gateway_dir / ".venv" / "Scripts" / "python.exe",
+        current.with_name("python.exe"),
+    )
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def maybe_delegate_to_python_worker(*, gateway_dir: Path = GATEWAY_DIR) -> int | None:
+    """When launched via `pythonw.exe` on Windows, delegate the daemon to headless `python.exe`.
+
+    Windows Defender Firewall typically allows `python.exe` (not `pythonw.exe`) across both
+    Private and Public network profiles (such as when a TUN VPN classifies a virtual adapter as
+    Public). Spawning `python.exe` with `CREATE_NO_WINDOW` stays 100% windowless while ensuring
+    the listening socket belongs to `python.exe`.
+    """
+    if sys.platform != "win32":
+        return None
+    if os.getenv(_DAEMON_WORKER_ENV) == "1":
+        return None
+    if Path(sys.executable).name.lower() != "pythonw.exe":
+        return None
+
+    python_exe = resolve_worker_python_executable(executable=sys.executable, gateway_dir=gateway_dir)
+    if python_exe is None:
+        return None
+
+    env = {**os.environ, _DAEMON_WORKER_ENV: "1"}
+    try:
+        proc = subprocess.Popen(
+            [str(python_exe), "-m", "backend.service.daemon"],
+            cwd=str(gateway_dir),
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=CREATE_NO_WINDOW,
+        )
+    except OSError:
+        return None
+
+    try:
+        return int(proc.wait())
+    except BaseException:
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=2)
+        raise
 
 
 async def watch_stop_signal(
@@ -83,9 +202,14 @@ async def run_daemon_server(*, host: str, port: int, instance_id: str) -> None:
 
 
 def main() -> int:
+    ensure_windowless_streams()
+    delegated_code = maybe_delegate_to_python_worker()
+    if delegated_code is not None:
+        return delegated_code
+
     os.environ["SNIFFCAST_DAEMON_MODE"] = "1"
     os.environ.pop("SNIFFCAST_DEV_MODE", None)
-    ensure_windowless_streams()
+    install_windowless_subprocess_guard()
 
     gateway_str = str(GATEWAY_DIR)
     os.chdir(GATEWAY_DIR)

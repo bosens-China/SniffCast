@@ -19,6 +19,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from backend.core.process import CREATE_NO_WINDOW
 from backend.core.storage import DATA_DIR, read_json, write_json_atomic
 
 CONFIG_FILE = DATA_DIR / "config.json"
@@ -132,6 +133,7 @@ def list_ipv4_candidates() -> list[dict[str, Any]]:
                 text=True,
                 timeout=4,
                 check=False,
+                creationflags=CREATE_NO_WINDOW,
             )
             if proc.returncode == 0 and proc.stdout.strip():
                 raw = json.loads(proc.stdout)

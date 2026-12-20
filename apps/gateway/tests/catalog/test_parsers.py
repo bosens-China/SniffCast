@@ -133,6 +133,11 @@ class CatalogParserTests(unittest.TestCase):
         self.assertEqual(len(searched), 3)
         self.assertEqual(searched[2].badge, "VIP")
 
+        season_html = '<a href="/play/qyn2"><img data-src="https://img.example.com/q.jpg" alt="庆余年 第二季" /><h3>庆余年 第二季</h3></a>'
+        season_cards = parse_4kvm_search_html(season_html, "https://www.4kvm.net")
+        self.assertEqual(len(season_cards), 1)
+        self.assertEqual(season_cards[0].media_kind, "drama")
+
     def test_parse_4kvm_hot_prioritizes_trending_and_backfills_to_50(self) -> None:
         def _card_html(play_id: str, title: str) -> str:
             return (

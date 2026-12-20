@@ -288,12 +288,19 @@ def build_snapshot_key(status: dict[str, Any]) -> str:
     else:
         magnet_key = ""
 
+    cc = status.get("catalog_context")
+    catalog_key = (
+        f"{cc.get('series_key')}|{cc.get('episode_url')}|{cc.get('detail_url')}"
+        if isinstance(cc, dict)
+        else ""
+    )
+
     return (
         f"{status['connected']}|{status['transport_state']}|"
         f"{int(status['position'])}|{int(status['duration'])}|"
         f"{status['volume']}|{status['muted']}|"
         f"{status['media']['url']}|{status['error']}|"
-        f"{health_key}|{magnet_key}"
+        f"{health_key}|{magnet_key}|{catalog_key}"
     )
 
 

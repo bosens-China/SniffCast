@@ -117,6 +117,114 @@ class TestSavedDevicesStorage(unittest.TestCase):
             "/api/catalog/poster?url=https%3A%2F%2Fi.ytimg.com%2Fvi%2FQCB3xDd8LRo%2Fhqdefault.jpg",
         )
 
+    def test_history_deduplicates_same_youtube_video_and_upstream_across_sessions(self) -> None:
+        store = storage.StateStore()
+        store.upsert_history(
+            url="http://192.168.1.9:8000/api/youtube/hls/sess1/index.m3u8",
+            title="综艺 EP1",
+            source_type="youtube",
+            position=45.0,
+            duration=3600.0,
+            extra={"video_id": "abc123XYZ01", "youtube_url": "https://www.youtube.com/watch?v=abc123XYZ01"},
+        )
+        store.upsert_history(
+            url="http://192.168.1.9:8000/api/youtube/hls/sess2/index.m3u8",
+            title="综艺 EP1",
+            source_type="youtube",
+            position=180.0,
+            duration=3600.0,
+            extra={"video_id": "abc123XYZ01", "youtube_url": "https://www.youtube.com/watch?v=abc123XYZ01"},
+        )
+        items = store.list_history()
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["url"], "http://192.168.1.9:8000/api/youtube/hls/sess2/index.m3u8")
+        self.assertEqual(items[0]["position"], 180.0)
+
+    def test_attach_catalog_context_keeps_distinct_episodes_and_deduplicates_same(self) -> None:
+        store = storage.StateStore()
+        ep1_url = "http://192.168.1.9:8000/proxy/s1/index.m3u8"
+        ep2_url = "http://192.168.1.9:8000/proxy/s2/index.m3u8"
+        ep1_rewatch_url = "http://192.168.1.9:8000/proxy/s3/index.m3u8"
+        ep1_ctx = {
+            "source": "4kvm",
+            "detail_url": "https://www.4kvm.org/seasons/qyn",
+            "title": "庆余年",
+            "series_key": "series_qyn",
+            "media_kind": "tv",
+            "episode_label": "第1集",
+            "episode_url": "https://www.4kvm.org/artplayer?id=1",
+            "poster_url": "https://img.example.com/qyn.jpg",
+        }
+        ep2_ctx = {
+            "source": "4kvm",
+            "detail_url": "https://www.4kvm.org/seasons/qyn",
+            "title": "庆余年",
+            "series_key": "series_qyn",
+            "media_kind": "tv",
+            "episode_label": "第2集",
+            "episode_url": "https://www.4kvm.org/artplayer?id=2",
+            "poster_url": "https://img.example.com/qyn.jpg",
+        }
+        store.upsert_history(url=ep1_url, title="庆余年 · 第1集", source_type="proxy", position=600.0, duration=2700.0)
+        store.attach_history_catalog_context(ep1_url, ep1_ctx)
+        first_items = store.list_history()
+        self.assertEqual(len(first_items), 1)
+        self.assertEqual(first_items[0]["catalog_context"]["episode_label"], "第1集")
+
+        # Distinct episode stays as its own row (newest first)
+        store.upsert_history(url=ep2_url, title="庆余年 · 第2集", source_type="proxy", position=120.0, duration=2700.0)
+        store.attach_history_catalog_context(ep2_url, ep2_ctx)
+        items = store.list_history()
+        self.assertEqual(len(items), 2)
+        self.assertEqual([it["catalog_context"]["episode_label"] for it in items], ["第2集", "第1集"])
+        self.assertEqual(items[0]["url"], ep2_url)
+        self.assertEqual(items[1]["url"], ep1_url)
+
+        # Re-watching the same episode updates that episode in-place without duplicating
+        store.upsert_history(
+            url=ep1_rewatch_url,
+            title="庆余年 · 第1集",
+            source_type="proxy",
+            position=900.0,
+            duration=2700.0,
+            extra={"catalog_context": ep1_ctx},
+        )
+        updated = store.list_history()
+        self.assertEqual(len(updated), 2)
+        self.assertEqual([it["catalog_context"]["episode_label"] for it in updated], ["第1集", "第2集"])
+        self.assertEqual(updated[0]["url"], ep1_rewatch_url)
+        self.assertEqual(updated[0]["position"], 900.0)
+
+        # Re-watching via attach_history_catalog_context also deduplicates only the matching episode
+        ep2_rewatch_url = "http://192.168.1.9:8000/proxy/s4/index.m3u8"
+        store.upsert_history(url=ep2_rewatch_url, title="庆余年 · 第2集", source_type="proxy", position=300.0, duration=2700.0)
+        store.attach_history_catalog_context(ep2_rewatch_url, ep2_ctx)
+        reattached = store.list_history()
+        self.assertEqual(len(reattached), 2)
+        self.assertEqual([it["catalog_context"]["episode_label"] for it in reattached], ["第2集", "第1集"])
+        self.assertEqual(reattached[0]["url"], ep2_rewatch_url)
+
+        # Identity key covers episode_url, episode_label fallback, detail_url fallback, and single movies
+        self.assertEqual(
+            storage._history_identity_key({"catalog_context": {"series_key": "s1", "episode_url": "https://x/1"}}),
+            "series:s1:ep:https://x/1",
+        )
+        self.assertEqual(
+            storage._history_identity_key({"catalog_context": {"detail_url": "https://x/d", "episode_label": "EP3"}}),
+            "detail:https://x/d:label:EP3",
+        )
+        self.assertEqual(
+            storage._history_identity_key({"catalog_context": {"series_key": "movie_1"}}),
+            "series:movie_1",
+        )
+        self.assertEqual(
+            storage._history_identity_key({"catalog_context": {"detail_url": "https://x/movie"}}),
+            "detail:https://x/movie",
+        )
+
+        store.clear_history()
+        self.assertEqual(store.list_history(), [])
+
 
 if __name__ == "__main__":
     unittest.main()

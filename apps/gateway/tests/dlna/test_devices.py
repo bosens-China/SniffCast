@@ -57,6 +57,7 @@ class TestMultiDeviceControllerAndApi(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.state_file = Path(self._tmp.name) / "state.json"
+        self.enterContext(patch.object(storage, "HISTORY_FILE", self.state_file.with_name("history.json")))
         self._state_patcher = patch.object(storage, "STATE_FILE", self.state_file)
         self._state_patcher.start()
 
