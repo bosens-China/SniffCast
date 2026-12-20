@@ -42,6 +42,7 @@ export function useRemoteGateway(
   const [authBusy, setAuthBusy] = useState(false);
 
   const activeJobIdRef = useRef<string | null>(null);
+  const sniffSeqRef = useRef(0);
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectNowRef = useRef<() => void>(() => {});
   const onPowerStateRef = useRef(onPowerState);
@@ -276,12 +277,16 @@ export function useRemoteGateway(
         showToast("请先粘贴网页链接、YouTube 或磁力地址", true);
         return null;
       }
+      const seq = ++sniffSeqRef.current;
+      activeJobIdRef.current = null;
+      setActiveJob(null);
       setSubmittingJob(true);
       try {
         const snap = await remoteApi.createSniffJob({
           url: trimmed,
           ...(forceBrowser ? { force_browser: true } : {}),
         });
+        if (sniffSeqRef.current !== seq) return null;
         activeJobIdRef.current = snap.job_id;
         setActiveJob(snap);
         sendSniffSubscribe(wsRef.current, snap.job_id);
@@ -299,10 +304,12 @@ export function useRemoteGateway(
         }
         return snap;
       } catch (err) {
-        showToast(err instanceof Error ? err.message : String(err), true);
+        if (sniffSeqRef.current === seq) {
+          showToast(err instanceof Error ? err.message : String(err), true);
+        }
         return null;
       } finally {
-        setSubmittingJob(false);
+        if (sniffSeqRef.current === seq) setSubmittingJob(false);
       }
     },
     [showToast, resetJobOnNotFound]
@@ -326,8 +333,10 @@ export function useRemoteGateway(
   }, [showToast, resetJobOnNotFound]);
 
   const clearActiveJob = useCallback(() => {
+    sniffSeqRef.current += 1;
     activeJobIdRef.current = null;
     setActiveJob(null);
+    setSubmittingJob(false);
   }, []);
 
   const runAuthAction = useCallback(

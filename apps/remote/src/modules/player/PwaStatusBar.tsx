@@ -241,12 +241,12 @@ export function WakeLockToggleButton({
 }: WakeLockToggleButtonProps) {
   if (!wakeLock?.supported) return null;
 
-  const active = wakeLock.enabled || wakeLock.active;
+  const active = wakeLock.active;
   const label = active ? "常亮已开" : "保持常亮";
 
   const handleToggle = async () => {
     triggerHaptic(8);
-    const wasEnabled = wakeLock.enabled || wakeLock.active;
+    const wasEnabled = wakeLock.active;
     const nextActive = await wakeLock.toggle();
     if (!wasEnabled && !nextActive) {
       onToast?.("当前无法开启屏幕常亮，请检查浏览器或省电模式限制", true);

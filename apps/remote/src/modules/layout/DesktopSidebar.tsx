@@ -2,15 +2,11 @@ import {
   THEME_MODE_LABELS,
   type BrowserAuthStatus,
   type DlnaDevice,
-  type PlaybackStatus,
   type ThemeMode,
 } from "@sniffcast/shared";
 import {
   Compass,
   History,
-  Link2,
-  Loader2,
-  Maximize2,
   Monitor,
   Moon,
   Power,
@@ -20,9 +16,8 @@ import {
 } from "lucide-react";
 import { Button } from "@sniffcast/ui/button";
 import { cn } from "@sniffcast/ui/utils";
-import { PwaInstallAction, WakeLockToggleButton } from "@/modules/player/PwaStatusBar";
+import { PwaInstallAction } from "@/modules/player/PwaStatusBar";
 import type { PwaLifecycleState } from "@/modules/pwa/usePwaLifecycle";
-import type { ScreenWakeLockState } from "@/modules/pwa/useScreenWakeLock";
 import { DeviceInlineBar } from "./DeviceInlineBar";
 import type { RemoteSection } from "./types";
 
@@ -30,27 +25,17 @@ interface DesktopSidebarProps {
   activeSection: RemoteSection;
   onSelectSection: (section: RemoteSection) => void;
   wsConnected: boolean;
-  sniffActive: boolean;
   historyCount: number;
   selectedDevice: DlnaDevice | null;
   devicesConnected: boolean;
   authStatus: BrowserAuthStatus | null;
   themeMode: ThemeMode;
   onChangeTheme: (mode: ThemeMode) => void;
-  onDevicesUpdated: (
-    devices: DlnaDevice[],
-    selected: DlnaDevice | null,
-    connected: boolean
-  ) => void;
-  onStatusUpdated: (status: PlaybackStatus) => void;
   onOpenDeviceDrawer: () => void;
   onOpenSettings: () => void;
   onOpenPower: () => void;
   powerBadgeText?: string;
-  showFocusRemote: boolean;
-  onOpenFocusMode: () => void;
   pwa: PwaLifecycleState;
-  wakeLock: ScreenWakeLockState;
   onToast: (message: string, isError?: boolean) => void;
 }
 
@@ -68,23 +53,17 @@ export function DesktopSidebar({
   activeSection,
   onSelectSection,
   wsConnected,
-  sniffActive,
   historyCount,
   selectedDevice,
   devicesConnected,
   authStatus,
   themeMode,
   onChangeTheme,
-  onDevicesUpdated,
-  onStatusUpdated,
   onOpenDeviceDrawer,
   onOpenSettings,
   onOpenPower,
   powerBadgeText,
-  showFocusRemote,
-  onOpenFocusMode,
   pwa,
-  wakeLock,
   onToast,
 }: DesktopSidebarProps) {
   const navItems: Array<{
@@ -92,27 +71,27 @@ export function DesktopSidebar({
     label: string;
     Icon: typeof Compass;
     badge?: string;
-    spinning?: boolean;
   }> = [
     { id: "discover", label: "发现片源", Icon: Compass },
-    {
-      id: "sniff",
-      label: "链接解析",
-      Icon: sniffActive ? Loader2 : Link2,
-      spinning: sniffActive,
-    },
     {
       id: "history",
       label: "观看历史",
       Icon: History,
-      badge: historyCount > 0 ? String(historyCount) : undefined,
+      badge:
+        historyCount > 0 ? (historyCount > 99 ? "99+" : String(historyCount)) : undefined,
     },
   ];
 
   return (
-    <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col justify-between border-r border-border bg-card/70 px-3.5 py-4 lg:flex">
+    <aside className="sticky top-0 flex h-dvh w-60 shrink-0 flex-col justify-between border-r border-border bg-card/70 px-3.5 py-4">
       <div className="flex flex-col gap-5">
-        <div className="flex items-center gap-2.5 px-1.5">
+        <button
+          type="button"
+          onClick={() => onSelectSection("discover")}
+          aria-label="返回首页"
+          title="返回首页"
+          className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-1.5 py-1 text-left transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
           <div className="relative flex size-8 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-2xs">
             <Radio className="size-4" />
             <span
@@ -131,11 +110,12 @@ export function DesktopSidebar({
               {wsConnected ? "网关已就绪" : "正在重连..."}
             </p>
           </div>
-        </div>
+        </button>
 
         <nav className="flex flex-col gap-1" aria-label="主导航">
-          {navItems.map(({ id, label, Icon, badge, spinning }) => {
-            const active = activeSection === id;
+          {navItems.map(({ id, label, Icon, badge }) => {
+            const active =
+              activeSection === id || (id === "discover" && activeSection === "sniff");
             return (
               <button
                 key={id}
@@ -149,9 +129,7 @@ export function DesktopSidebar({
                 )}
               >
                 <span className="flex items-center gap-2.5">
-                  <Icon
-                    className={cn("size-4", spinning && "animate-spin")}
-                  />
+                  <Icon className="size-4" />
                   <span>{label}</span>
                 </span>
                 {badge ? (
@@ -176,29 +154,7 @@ export function DesktopSidebar({
         <DeviceInlineBar
           selectedDevice={selectedDevice}
           connected={devicesConnected}
-          onDevicesUpdated={onDevicesUpdated}
-          onStatusUpdated={onStatusUpdated}
           onOpenDrawer={onOpenDeviceDrawer}
-          onToast={onToast}
-          variant="sidebar"
-        />
-
-        {showFocusRemote ? (
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            className="h-8 w-full justify-start gap-2 px-2.5 text-xs font-medium"
-            onClick={onOpenFocusMode}
-          >
-            <Maximize2 className="size-3.5" />
-            <span>专注遥控模式</span>
-          </Button>
-        ) : null}
-
-        <WakeLockToggleButton
-          wakeLock={wakeLock}
-          onToast={onToast}
           variant="sidebar"
         />
 

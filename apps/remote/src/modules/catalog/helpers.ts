@@ -1,4 +1,8 @@
-import type { CatalogCard } from "@sniffcast/shared";
+import type {
+  CatalogCard,
+  CatalogFeedResponse,
+  CatalogSearchResponse,
+} from "@sniffcast/shared";
 
 export type SmartInputIntent = "empty" | "url" | "search";
 
@@ -65,19 +69,76 @@ export function normalizeDirectInput(raw: string): string {
   return trimmed;
 }
 
-/** Merge paginated catalog cards without duplicates while preserving order. */
-export function appendUniqueCards(
-  existing: CatalogCard[],
-  incoming: CatalogCard[]
-): CatalogCard[] {
-  if (incoming.length === 0) return existing;
-  const seen = new Set(existing.map((item) => item.id));
-  const merged = [...existing];
-  for (const item of incoming) {
-    if (!seen.has(item.id)) {
-      seen.add(item.id);
-      merged.push(item);
-    }
+export interface FeedPageEntry {
+  items: CatalogCard[];
+  hasMore: boolean;
+}
+
+export interface FeedBucketState {
+  items: CatalogCard[];
+  page: number;
+  totalPages: number;
+  hasMore: boolean;
+  loading: boolean;
+  error: string | null;
+  loaded: boolean;
+  pages: Record<number, FeedPageEntry>;
+}
+
+export interface CachedSearchEntry {
+  result: CatalogSearchResponse;
+  youtubeHasMore: boolean;
+}
+
+const MAX_CACHE_ENTRIES = 16;
+
+export function createEmptyFeedBucket(): FeedBucketState {
+  return {
+    items: [],
+    page: 1,
+    totalPages: 1,
+    hasMore: false,
+    loading: false,
+    error: null,
+    loaded: false,
+    pages: {},
+  };
+}
+
+export function setBoundedCache<K, V>(map: Map<K, V>, key: K, value: V): void {
+  if (map.has(key)) map.delete(key);
+  map.set(key, value);
+  while (map.size > MAX_CACHE_ENTRIES) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
   }
-  return merged;
+}
+
+export function applyFeedPageResponse(
+  current: FeedBucketState,
+  res: CatalogFeedResponse,
+  safePage: number,
+  refresh: boolean
+): FeedBucketState {
+  const resolvedPage = res.page || safePage;
+  const hasItems = res.items.length > 0;
+  const resolvedTotalPages = hasItems
+    ? res.total_pages !== undefined
+      ? Math.max(resolvedPage, res.total_pages)
+      : Math.max(resolvedPage, res.has_more ? resolvedPage + 1 : resolvedPage, current.totalPages)
+    : Math.max(1, current.totalPages);
+  const basePages = refresh ? {} : current.pages;
+  const nextPages = hasItems
+    ? { ...basePages, [resolvedPage]: { items: res.items, hasMore: res.has_more } }
+    : basePages;
+  return {
+    items: res.items,
+    page: resolvedPage,
+    totalPages: resolvedTotalPages,
+    hasMore: res.has_more,
+    loading: false,
+    error: res.error,
+    loaded: true,
+    pages: nextPages,
+  };
 }

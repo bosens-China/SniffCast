@@ -3,10 +3,27 @@ import assert from "node:assert/strict";
 
 import { GatewayClient } from "@sniffcast/shared/client";
 import {
+  buildHistoryOnlineCard,
   computeHistoryProgressPct,
+  extractHistoryCatalogContext,
+  formatHistoryProgressText,
   formatHistorySourceLabel,
+  isPortraitHistoryItem,
   resolveHistoryPosterSrc,
+  resolveHistoryResumePlan,
 } from "../src/modules/components/historyHelpers.ts";
+
+test("local history uses the original library entry or temporary upload, never the previous playback URL", () => {
+  for (const [source_type, source] of [
+    ["library", { library_id: "root/电影/影片.mkv" }],
+    ["upload", { upload_id: "temporary.mp4" }],
+  ]) {
+    const item = { source_type, url: "http://old/media/local/expired", extra: source };
+    assert.deepEqual(resolveHistoryResumePlan(item), { kind: "local", source });
+  }
+  assert.equal(formatHistorySourceLabel("library"), "电脑媒体库");
+  assert.equal(formatHistorySourceLabel("upload"), "临时上传");
+});
 
 test("resolveHistoryPosterSrc proxies external http(s) covers and rejects unsafe schemes", () => {
   assert.equal(resolveHistoryPosterSrc(null), null);
@@ -71,4 +88,122 @@ test("GatewayClient forwards poster_url on castDirect and castSniffMedia", async
   } finally {
     globalThis.fetch = origFetch;
   }
+});
+
+test("resolveHistoryResumePlan chooses resilient resume strategy per source type", () => {
+  const ytItem = {
+    id: "h1",
+    url: "http://127.0.0.1:8000/api/youtube/hls/old/index.m3u8",
+    title: "YouTube 4K",
+    source_type: "youtube",
+    position: 45,
+    duration: 600,
+    extra: { video_id: "dQw4w9WgXcQ" },
+    updated_at: 1,
+  };
+  assert.deepEqual(resolveHistoryResumePlan(ytItem), {
+    kind: "youtube",
+    url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    title: "YouTube 4K",
+    posterUrl: undefined,
+  });
+
+  const magnetItem = {
+    id: "h2",
+    url: "http://127.0.0.1:8090/stream/movie.mkv",
+    title: "4K Remux",
+    source_type: "magnet",
+    position: 100,
+    duration: 7200,
+    extra: { info_hash: "abcdef123456", file_index: 2, subtitle_mode: "auto" },
+    updated_at: 2,
+  };
+  assert.deepEqual(resolveHistoryResumePlan(magnetItem), {
+    kind: "magnet",
+    magnetUri: "magnet:?xt=urn:btih:abcdef123456",
+    fileIndex: 2,
+    subtitleMode: "auto",
+    title: "4K Remux",
+    posterUrl: undefined,
+  });
+
+  const seriesItem = {
+    id: "h3",
+    url: "http://127.0.0.1:8000/proxy/expired/index.m3u8",
+    title: "庆余年 · 第2集",
+    source_type: "proxy",
+    position: 120,
+    duration: 2700,
+    catalog_context: {
+      source: "4kvm",
+      detail_url: "https://www.4kvm.org/seasons/qyn",
+      title: "庆余年",
+      series_key: "series_qyn",
+      media_kind: "tv",
+      episode_label: "第2集",
+      episode_url: "https://www.4kvm.org/artplayer?id=2",
+    },
+    updated_at: 3,
+  };
+  const plan = resolveHistoryResumePlan(seriesItem);
+  assert.equal(plan.kind, "online");
+  assert.equal(plan.url, "https://www.4kvm.org/artplayer?id=2");
+  assert.equal(extractHistoryCatalogContext(seriesItem)?.detail_url, "https://www.4kvm.org/seasons/qyn");
+  assert.match(formatHistoryProgressText(seriesItem), /第2集/);
+  assert.equal(
+    buildHistoryOnlineCard({
+      url: plan.url,
+      title: plan.title,
+      catalogContext: plan.catalogContext,
+    }).detail_url,
+    "https://www.4kvm.org/artplayer?id=2"
+  );
+});
+
+test("GatewayClient.clearHistory sends DELETE /api/history", async () => {
+  const calls = [];
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), method: init?.method });
+    return new Response(JSON.stringify({ ok: true, items: [] }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+  try {
+    const client = new GatewayClient("http://192.168.1.9:8000");
+    const res = await client.clearHistory();
+    assert.equal(res.ok, true);
+    assert.deepEqual(calls, [{ url: "http://192.168.1.9:8000/api/history", method: "DELETE" }]);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test("isPortraitHistoryItem distinguishes catalog posters from YouTube landscape thumbnails", () => {
+  assert.equal(
+    isPortraitHistoryItem({
+      id: "yt1", url: "https://youtu.be/abc", title: "YT", source_type: "youtube",
+      position: 0, duration: 100, poster_url: "https://i.ytimg.com/vi/abc/hqdefault.jpg", updated_at: 1,
+    }),
+    false
+  );
+  assert.equal(
+    isPortraitHistoryItem({
+      id: "cat1", url: "http://127.0.0.1:8000/proxy/1", title: "庆余年", source_type: "proxy",
+      position: 0, duration: 2700,
+      catalog_context: { source: "4kvm", detail_url: "https://www.4kvm.org/seasons/qyn", title: "庆余年" },
+      updated_at: 2,
+    }),
+    true
+  );
+  assert.equal(
+    isPortraitHistoryItem({
+      id: "db1", url: "http://127.0.0.1:8000/proxy/2", title: "两京十五日", source_type: "proxy",
+      position: 0, duration: 2700,
+      poster_url: "/api/catalog/poster?url=https%3A%2F%2Fimg1.doubanio.com%2Fp.jpg",
+      updated_at: 3,
+    }),
+    true
+  );
 });

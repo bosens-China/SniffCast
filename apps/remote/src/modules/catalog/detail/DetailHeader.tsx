@@ -41,16 +41,16 @@ export function DetailHeader({ seed, detail, loading }: DetailHeaderProps) {
 
   return (
     <Card className="border-border bg-card">
-      <CardContent className="flex items-start gap-3.5 p-3.5 sm:gap-4 sm:p-4">
+      <CardContent className="flex items-start gap-3.5 p-3.5 sm:gap-4 sm:p-4 lg:flex-col">
         {posterUrl && !imgFailed ? (
           <img
             src={posterUrl}
             alt={title}
             onError={() => setFailedSrc(posterUrl)}
-            className="aspect-[2/3] w-20 shrink-0 rounded-xl border border-border/70 bg-muted object-cover sm:w-28"
+            className="aspect-[2/3] w-22 shrink-0 rounded-xl border border-border/70 bg-muted object-cover sm:w-28 lg:mx-auto lg:w-44"
           />
         ) : (
-          <div className="flex aspect-[2/3] w-20 shrink-0 items-center justify-center rounded-xl border border-border/70 bg-muted text-muted-foreground/60 sm:w-28">
+          <div className="flex aspect-[2/3] w-22 shrink-0 items-center justify-center rounded-xl border border-border/70 bg-muted text-muted-foreground/60 sm:w-28 lg:mx-auto lg:w-44">
             <Film className="size-7" />
           </div>
         )}
@@ -109,7 +109,7 @@ export function DetailHeader({ seed, detail, loading }: DetailHeaderProps) {
                 <button
                   type="button"
                   onClick={() => setExpanded((prev) => !prev)}
-                  className="inline-flex cursor-pointer items-center gap-0.5 text-[11px] font-medium text-foreground/80 transition-colors hover:text-foreground"
+                  className="-mx-1.5 inline-flex min-h-9 cursor-pointer items-center gap-0.5 rounded-md px-2 py-1 text-xs font-medium text-foreground/80 transition-colors hover:bg-muted/60 hover:text-foreground lg:min-h-6 lg:px-1.5 lg:text-[11px]"
                 >
                   {expanded ? (
                     <>

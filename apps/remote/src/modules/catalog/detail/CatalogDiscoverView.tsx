@@ -1,12 +1,15 @@
 import type {
   CatalogCard,
   CatalogEpisodeItem,
-  CatalogMagnetItem,
+  CatalogFeedKind,
   CatalogYouTubeItem,
   HistoryItem,
+  PlaybackCatalogContext,
   PlaybackStatus,
 } from "@sniffcast/shared";
+import type { ResumeOnlineHistoryPayload } from "@/modules/components/HistoryList";
 import { ContinueWatchingSection } from "@/modules/components/HistorySections";
+import type { RemoteRoute, SearchSourceTab } from "@/modules/routing/routes";
 import { CatalogDetailPanel } from "../CatalogDetailPanel";
 import { CatalogPosterWall } from "../CatalogPosterWall";
 import { CatalogSearchResults } from "../CatalogSearchResults";
@@ -15,76 +18,127 @@ import type { useRemoteCatalog } from "../useRemoteCatalog";
 type CatalogController = ReturnType<typeof useRemoteCatalog>;
 
 interface CatalogDiscoverViewProps {
+  route: RemoteRoute;
   catalog: CatalogController;
   history: HistoryItem[];
   refreshingHistory: boolean;
   torrserverReady: boolean;
+  hasSelectedDevice: boolean;
+  playingEpisodeUrl?: string | null;
+  castingTargetKey?: string | null;
+  backLabel: string;
+  showDetailHomeShortcut: boolean;
+  onSelectFeed: (feed: CatalogFeedKind) => void;
+  onGoToFeedPage: (page: number) => void;
+  onSelectSearchTab: (tab: SearchSourceTab) => void;
+  onOpenDetail: (card: CatalogCard) => void;
+  onBack: () => void;
+  onBackToFeed: () => void;
   onRefreshHistory: () => void;
   onOpenAllHistory: () => void;
+  onOpenCatalogContext: (ctx: PlaybackCatalogContext) => void;
+  onResumeOnlineHistory: (payload: ResumeOnlineHistoryPayload) => void;
   onResumed: (status: PlaybackStatus) => void;
-  onSniffOnline: (card: CatalogCard) => void;
-  onQuickPlayYouTube: (item: CatalogYouTubeItem) => void;
+  onDetailMagnetCastSuccess: (status: PlaybackStatus) => void;
+  onCastOnline: (card: CatalogCard) => void;
+  onCastYouTube: (item: CatalogYouTubeItem) => void;
+  onOpenYouTubeOptions: (item: CatalogYouTubeItem) => void;
   onPlayEpisode: (
     episode: CatalogEpisodeItem,
     seriesTitle: string,
     posterUrl: string,
-    seriesKey: string
+    seriesKey: string,
+    episodes: CatalogEpisodeItem[]
   ) => void;
-  onSelectMagnet: (magnet: CatalogMagnetItem, title: string, posterUrl?: string) => void;
+  onRequireTorrServer: (label: string, onReady: () => void) => void;
+  onRequireDevice: () => void;
   onInstallTorrServer: () => void;
   onOpenSettings: () => void;
   onToast: (message: string, isError?: boolean) => void;
 }
 
 export function CatalogDiscoverView({
+  route,
   catalog,
   history,
   refreshingHistory,
   torrserverReady,
+  hasSelectedDevice,
+  playingEpisodeUrl,
+  castingTargetKey,
+  backLabel,
+  showDetailHomeShortcut,
+  onSelectFeed,
+  onGoToFeedPage,
+  onSelectSearchTab,
+  onOpenDetail,
+  onBack,
+  onBackToFeed,
   onRefreshHistory,
   onOpenAllHistory,
+  onOpenCatalogContext,
+  onResumeOnlineHistory,
   onResumed,
-  onSniffOnline,
-  onQuickPlayYouTube,
+  onDetailMagnetCastSuccess,
+  onCastOnline,
+  onCastYouTube,
+  onOpenYouTubeOptions,
   onPlayEpisode,
-  onSelectMagnet,
+  onRequireTorrServer,
+  onRequireDevice,
   onInstallTorrServer,
   onOpenSettings,
   onToast,
 }: CatalogDiscoverViewProps) {
-  if (catalog.view === "detail") {
+  if (route.name === "detail") {
     return (
       <CatalogDetailPanel
-        key={catalog.detailSeed?.id ?? "detail"}
+        key={catalog.detailSeed?.id ?? route.detailUrl ?? route.title}
         seed={catalog.detailSeed}
         loading={catalog.detailLoading}
         detail={catalog.detailResult}
         error={catalog.detailError}
         torrserverReady={torrserverReady}
-        canReturnToSearch={catalog.previousView === "search"}
-        onBack={catalog.backFromDetail}
-        onBackToFeed={catalog.backToFeed}
-        onSniffOnline={onSniffOnline}
+        hasSelectedDevice={hasSelectedDevice}
+        playingEpisodeUrl={playingEpisodeUrl}
+        castingTargetKey={castingTargetKey}
+        backLabel={backLabel}
+        showHomeShortcut={showDetailHomeShortcut}
+        onBack={onBack}
+        onBackToFeed={onBackToFeed}
+        onOpenDetail={onOpenDetail}
+        onCastOnline={onCastOnline}
         onPlayEpisode={onPlayEpisode}
-        onSelectMagnet={onSelectMagnet}
+        onRequireTorrServer={onRequireTorrServer}
+        onRequireDevice={onRequireDevice}
+        onCastSuccess={onDetailMagnetCastSuccess}
         onInstallTorrServer={onInstallTorrServer}
         onOpenSettings={onOpenSettings}
+        onToast={onToast}
       />
     );
   }
 
-  if (catalog.view === "search") {
+  if (route.name === "search") {
     return (
       <CatalogSearchResults
-        query={catalog.searchQuery}
+        query={route.query}
+        selectedTab={route.tab}
         loading={catalog.searchLoading}
         result={catalog.searchResult}
         error={catalog.searchError}
+        youtubeHasMore={catalog.youtubeHasMore}
+        youtubeLoadingMore={catalog.youtubeLoadingMore}
         torrserverReady={torrserverReady}
-        onBackToFeed={catalog.backToFeed}
-        onSelectItem={(card) => void catalog.openItem(card)}
-        onQuickPlayOnline={onSniffOnline}
-        onQuickPlayYouTube={onQuickPlayYouTube}
+        castingTargetKey={castingTargetKey}
+        onSelectTab={onSelectSearchTab}
+        onBackToFeed={onBackToFeed}
+        onSelectItem={onOpenDetail}
+        onPrefetchItem={catalog.prefetchDetail}
+        onCastOnline={onCastOnline}
+        onCastYouTube={onCastYouTube}
+        onOpenYouTubeOptions={onOpenYouTubeOptions}
+        onLoadMoreYouTube={() => void catalog.loadMoreYouTube()}
         onOpenSettings={onOpenSettings}
       />
     );
@@ -92,6 +146,18 @@ export function CatalogDiscoverView({
 
   return (
     <div className="flex flex-col gap-5">
+      {history.length > 0 ? (
+        <ContinueWatchingSection
+          items={history}
+          refreshing={refreshingHistory}
+          onRefresh={onRefreshHistory}
+          onOpenAll={onOpenAllHistory}
+          onOpenCatalogContext={onOpenCatalogContext}
+          onResumeOnline={onResumeOnlineHistory}
+          onResumed={onResumed}
+          onToast={onToast}
+        />
+      ) : null}
       <CatalogPosterWall
         activeFeed={catalog.activeFeed}
         items={catalog.activeBucket.items}
@@ -100,22 +166,13 @@ export function CatalogDiscoverView({
         hasMore={catalog.activeBucket.hasMore}
         loading={catalog.activeBucket.loading}
         error={catalog.activeBucket.error}
-        onSelectFeed={catalog.selectFeed}
+        onSelectFeed={onSelectFeed}
         onRefresh={catalog.refreshActiveFeed}
-        onGoToPage={catalog.goToFeedPage}
-        onSelectItem={(card) => void catalog.openItem(card)}
+        onGoToPage={onGoToFeedPage}
+        onSelectItem={onOpenDetail}
+        onPrefetchItem={catalog.prefetchDetail}
         onOpenSettings={onOpenSettings}
       />
-      {history.length > 0 ? (
-        <ContinueWatchingSection
-          items={history}
-          refreshing={refreshingHistory}
-          onRefresh={onRefreshHistory}
-          onOpenAll={onOpenAllHistory}
-          onResumed={onResumed}
-          onToast={onToast}
-        />
-      ) : null}
     </div>
   );
 }

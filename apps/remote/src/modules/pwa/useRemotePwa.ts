@@ -7,7 +7,7 @@ import { useScreenWakeLock } from "./useScreenWakeLock";
 interface UseRemotePwaOptions {
   onSelectSection: (section: RemoteSection) => void;
   onStartSniff: (url: string) => Promise<unknown>;
-  onSearchCatalog: (query: string) => Promise<void>;
+  onSearchCatalog: (query: string) => void | Promise<void>;
   onCloseMiniOverlay: () => void;
 }
 
@@ -40,6 +40,11 @@ export function useRemotePwa({
     if (intentConsumedRef.current) return;
     intentConsumedRef.current = true;
 
+    const pathname = window.location.pathname.replace(/\/+$/, "") || "/";
+    if (pathname !== "/" && pathname !== "/index.html") {
+      return;
+    }
+
     const intent = parseLaunchIntent(window.location.search);
     if (!intent.section && !intent.sniffUrl && !intent.searchQuery) {
       return;
@@ -48,7 +53,6 @@ export function useRemotePwa({
     clearLaunchIntentFromUrl();
 
     if (intent.sniffUrl) {
-      actionsRef.current.onSelectSection("sniff");
       void actionsRef.current.onStartSniff(intent.sniffUrl);
       return;
     }

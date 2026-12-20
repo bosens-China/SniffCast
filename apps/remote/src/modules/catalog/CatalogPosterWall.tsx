@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import type { CatalogCard, CatalogFeedKind } from "@sniffcast/shared";
 import {
   AlertTriangle,
@@ -26,6 +26,7 @@ interface CatalogPosterWallProps {
   onRefresh: () => void;
   onGoToPage: (page: number) => void;
   onSelectItem: (card: CatalogCard) => void;
+  onPrefetchItem?: (card: CatalogCard) => void;
   onOpenSettings: () => void;
 }
 
@@ -69,9 +70,11 @@ function getPaginationTokens(current: number, totalPages: number): PageToken[] {
 function PosterCard({
   card,
   onSelect,
+  onPrefetch,
 }: {
   card: CatalogCard;
   onSelect: (card: CatalogCard) => void;
+  onPrefetch?: (card: CatalogCard) => void;
 }) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const imgFailed = Boolean(card.poster_url && failedSrc === card.poster_url);
@@ -80,6 +83,9 @@ function PosterCard({
     <button
       type="button"
       onClick={() => onSelect(card)}
+      onMouseEnter={() => onPrefetch?.(card)}
+      onFocus={() => onPrefetch?.(card)}
+      onPointerEnter={() => onPrefetch?.(card)}
       className="group flex min-w-0 cursor-pointer flex-col gap-1.5 text-left focus-visible:outline-none"
     >
       <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl border border-border/70 bg-muted">
@@ -138,6 +144,7 @@ export function CatalogPosterWall({
   onRefresh,
   onGoToPage,
   onSelectItem,
+  onPrefetchItem,
   onOpenSettings,
 }: CatalogPosterWallProps) {
   const effectiveTotalPages = Math.max(page, totalPages, hasMore ? page + 1 : 1);
@@ -145,29 +152,14 @@ export function CatalogPosterWall({
   const canGoNext = !loading && hasMore;
   const pageTokens = getPaginationTokens(page, effectiveTotalPages);
 
-  const lastPageKeyRef = useRef(`${activeFeed}:${page}`);
-  const pendingScrollTopRef = useRef(false);
-
-  useEffect(() => {
-    const currentKey = `${activeFeed}:${page}`;
-    let shouldScroll = false;
-    if (currentKey !== lastPageKeyRef.current) {
-      lastPageKeyRef.current = currentKey;
-      shouldScroll = true;
-      pendingScrollTopRef.current = loading;
-    } else if (!loading && pendingScrollTopRef.current) {
-      pendingScrollTopRef.current = false;
-      shouldScroll = true;
-    }
-    if (!shouldScroll) return;
+  const handleFeedSelect = (nextFeed: CatalogFeedKind) => {
+    if (nextFeed === activeFeed) return;
+    onSelectFeed(nextFeed);
     scrollPageToTop();
-    const frame = window.requestAnimationFrame(() => scrollPageToTop());
-    return () => window.cancelAnimationFrame(frame);
-  }, [activeFeed, page, loading]);
+  };
 
   const handlePageChange = (nextPage: number) => {
     if (loading || nextPage < 1 || nextPage === page) return;
-    pendingScrollTopRef.current = true;
     onGoToPage(nextPage);
     scrollPageToTop();
   };
@@ -184,7 +176,7 @@ export function CatalogPosterWall({
             type="button"
             role="tab"
             aria-selected={activeFeed === "douban_top250"}
-            onClick={() => onSelectFeed("douban_top250")}
+            onClick={() => handleFeedSelect("douban_top250")}
             className={cn(
               "inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
               activeFeed === "douban_top250"
@@ -199,7 +191,7 @@ export function CatalogPosterWall({
             type="button"
             role="tab"
             aria-selected={activeFeed === "hot"}
-            onClick={() => onSelectFeed("hot")}
+            onClick={() => handleFeedSelect("hot")}
             className={cn(
               "inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
               activeFeed === "hot"
@@ -267,7 +259,7 @@ export function CatalogPosterWall({
       ) : null}
 
       {loading ? (
-        <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4 sm:gap-3.5 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7">
+        <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 sm:gap-3 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 2xl:grid-cols-8">
           {Array.from({ length: 14 }).map((_, idx) => (
             <div key={idx} className="flex flex-col gap-1.5">
               <div className="aspect-[2/3] w-full animate-pulse rounded-xl bg-muted" />
@@ -311,9 +303,14 @@ export function CatalogPosterWall({
           </CardContent>
         </Card>
       ) : (
-        <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4 sm:gap-3.5 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7">
+        <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 sm:gap-3 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 2xl:grid-cols-8">
           {items.map((card) => (
-            <PosterCard key={card.id} card={card} onSelect={onSelectItem} />
+            <PosterCard
+              key={card.id}
+              card={card}
+              onSelect={onSelectItem}
+              onPrefetch={onPrefetchItem}
+            />
           ))}
         </div>
       )}
@@ -327,7 +324,7 @@ export function CatalogPosterWall({
             type="button"
             variant="outline"
             size="sm"
-            className="h-8 gap-1 px-2.5 text-xs"
+            className="h-11 gap-1 px-3.5 text-xs active:scale-95 sm:h-8 sm:px-2.5"
             disabled={page <= 1 || loading}
             onClick={() => handlePageChange(page - 1)}
           >
@@ -369,7 +366,7 @@ export function CatalogPosterWall({
             type="button"
             variant="outline"
             size="sm"
-            className="h-8 gap-1 px-2.5 text-xs"
+            className="h-11 gap-1 px-3.5 text-xs active:scale-95 sm:h-8 sm:px-2.5"
             disabled={!canGoNext}
             onClick={() => handlePageChange(page + 1)}
           >

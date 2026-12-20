@@ -14,7 +14,8 @@
     "@sniffcast/ui": "workspace:*",
     "lucide-react": "^0.511.0",
     "react": "^19.1.0",
-    "react-dom": "^19.1.0"
+    "react-dom": "^19.1.0",
+    "react-router": "^8.5.5"
   },
   "devDependencies": {
     "@babel/core": "^7.26.0",

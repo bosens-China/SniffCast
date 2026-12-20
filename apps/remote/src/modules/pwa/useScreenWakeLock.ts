@@ -74,7 +74,8 @@ export function useScreenWakeLock(
     }
     try {
       const sentinel = await navigator.wakeLock.request("screen");
-      if (!enabledRef.current) {
+      if (!enabledRef.current || document.visibilityState !== "visible" ||
+        (sentinelRef.current && !sentinelRef.current.released)) {
         try {
           await sentinel.release();
         } catch {
@@ -119,12 +120,13 @@ export function useScreenWakeLock(
   );
 
   const toggle = useCallback(
-    () => setEnabled(!enabledRef.current),
+    () => setEnabled(!sentinelRef.current || sentinelRef.current.released),
     [setEnabled]
   );
 
   useEffect(() => {
     enabledRef.current = enabled;
+    return () => { enabledRef.current = false; };
   }, [enabled]);
 
   useEffect(() => {

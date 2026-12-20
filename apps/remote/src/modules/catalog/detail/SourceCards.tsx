@@ -1,44 +1,124 @@
 import { useState } from "react";
-import type { CatalogCard, CatalogMagnetItem } from "@sniffcast/shared";
+import type {
+  CatalogCard,
+  CatalogMagnetItem,
+  PlaybackStatus,
+} from "@sniffcast/shared";
 import {
   AlertTriangle,
+  Cast,
   ChevronDown,
   ChevronUp,
   Download,
+  ListVideo,
+  Loader2,
   Magnet,
   Play,
 } from "lucide-react";
 import { Badge } from "@sniffcast/ui/badge";
 import { Button } from "@sniffcast/ui/button";
 import { Card, CardContent } from "@sniffcast/ui/card";
+import { cn } from "@sniffcast/ui/utils";
+import { InlineMagnetList } from "@/modules/cast/InlineMagnetList";
+import { useViewport } from "@/modules/viewport/useViewport";
 
 interface SourceCardsProps {
   mode: "movie" | "series";
   title: string;
   posterUrl: string;
+  primarySourceUrl?: string;
   onlineItems: CatalogCard[];
   magnetLinks: CatalogMagnetItem[];
   errors: Record<string, string>;
   torrAvailable: boolean;
-  onSniffOnline: (card: CatalogCard) => void;
-  onSelectMagnet: (magnet: CatalogMagnetItem, title: string, posterUrl?: string) => void;
+  hasSelectedDevice: boolean;
+  castingTargetKey?: string | null;
+  onOpenDetail: (card: CatalogCard) => void;
+  onCastOnline: (card: CatalogCard) => void;
+  onRequireTorrServer: (label: string, onReady: () => void) => void;
+  onRequireDevice: () => void;
+  onCastSuccess: (status: PlaybackStatus) => void;
   onInstallTorrServer: () => void;
+  onToast: (message: string, isError?: boolean) => void;
 }
 
 export function SourceCards({
   mode,
   title,
   posterUrl,
+  primarySourceUrl,
   onlineItems,
   magnetLinks,
   errors,
   torrAvailable,
-  onSniffOnline,
-  onSelectMagnet,
+  hasSelectedDevice,
+  castingTargetKey,
+  onOpenDetail,
+  onCastOnline,
+  onRequireTorrServer,
+  onRequireDevice,
+  onCastSuccess,
   onInstallTorrServer,
+  onToast,
 }: SourceCardsProps) {
+  const { isDesktop } = useViewport();
+  const isTouch = !isDesktop;
   const [showMoreOnline, setShowMoreOnline] = useState(false);
   const [seriesSourcesOpen, setSeriesSourcesOpen] = useState(false);
+  const rowBtnClass = cn(
+    "shrink-0 text-xs",
+    isTouch ? "h-9 px-3" : "h-7 px-2.5"
+  );
+
+  const renderOnlineRow = (item: CatalogCard, surfaceClass: string) => {
+    const isCasting = castingTargetKey === item.detail_url;
+    const isDirectMovie = item.media_kind === "movie";
+    const isDrama = item.media_kind === "drama";
+    return (
+      <div
+        key={item.id}
+        className={`flex items-center justify-between gap-2 rounded-xl border border-border/70 px-3 py-2 ${surfaceClass}`}
+      >
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-xs font-medium text-foreground">
+            {item.title}
+          </p>
+          <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
+            {item.year ? <span>{item.year}</span> : null}
+            {item.badge ? <span>· {item.badge}</span> : null}
+          </div>
+        </div>
+        {isDirectMovie ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            className={rowBtnClass}
+            disabled={isCasting}
+            onClick={() => onCastOnline(item)}
+          >
+            {isCasting ? (
+              <Loader2 className="size-3 animate-spin" />
+            ) : (
+              <Cast className="size-3" />
+            )}
+            {isCasting ? "投屏中" : "投屏"}
+          </Button>
+        ) : (
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            className={rowBtnClass}
+            onClick={() => onOpenDetail(item)}
+          >
+            <ListVideo className="size-3" />
+            {isDrama ? "选集" : "详情"}
+          </Button>
+        )}
+      </div>
+    );
+  };
 
   const renderMagnetSection = () => (
     <div className="space-y-2.5">
@@ -64,7 +144,10 @@ export function SourceCards({
             type="button"
             size="sm"
             variant="outline"
-            className="h-7 shrink-0 px-2.5 text-[11px]"
+            className={cn(
+              "shrink-0",
+              isTouch ? "h-9 px-3 text-xs" : "h-7 px-2.5 text-[11px]"
+            )}
             onClick={onInstallTorrServer}
           >
             <Download className="size-3" />
@@ -74,35 +157,17 @@ export function SourceCards({
       ) : null}
 
       {magnetLinks.length > 0 ? (
-        <div className="space-y-2">
-          {magnetLinks.map((magnet) => (
-            <div
-              key={magnet.info_hash}
-              className="flex items-center justify-between gap-2 rounded-xl border border-border/70 bg-muted/25 px-3 py-2"
-            >
-              <div className="min-w-0 flex-1 space-y-0.5">
-                <p className="line-clamp-2 break-all text-xs font-medium text-foreground">
-                  {magnet.display_name}
-                </p>
-                {magnet.size_label ? (
-                  <span className="inline-block text-[10px] text-muted-foreground">
-                    体积 {magnet.size_label}
-                  </span>
-                ) : null}
-              </div>
-              <Button
-                type="button"
-                size="sm"
-                variant="secondary"
-                className="h-7 shrink-0 px-2.5 text-xs"
-                onClick={() => onSelectMagnet(magnet, title, posterUrl)}
-              >
-                <Magnet className="size-3" />
-                选集投屏
-              </Button>
-            </div>
-          ))}
-        </div>
+        <InlineMagnetList
+          magnets={magnetLinks}
+          title={title}
+          posterUrl={posterUrl}
+          torrAvailable={torrAvailable}
+          hasSelectedDevice={hasSelectedDevice}
+          onRequireTorrServer={onRequireTorrServer}
+          onRequireDevice={onRequireDevice}
+          onCastSuccess={onCastSuccess}
+          onToast={onToast}
+        />
       ) : (
         <p className="text-xs text-muted-foreground">
           {errors["cilixiong"] || "暂未在磁力熊找到对应磁力链接。"}
@@ -112,8 +177,12 @@ export function SourceCards({
   );
 
   if (mode === "series") {
+    const cleanPrimary = (primarySourceUrl || "").trim();
+    const altOnlineItems = cleanPrimary
+      ? onlineItems.filter((item) => item.detail_url.trim() !== cleanPrimary)
+      : onlineItems.slice(1);
     const summary = [
-      onlineItems.length > 0 ? `4k 源 ${onlineItems.length} 个` : "",
+      altOnlineItems.length > 0 ? `其他 4k 源 ${altOnlineItems.length} 个` : "",
       magnetLinks.length > 0 ? `磁力 ${magnetLinks.length} 个` : "",
     ]
       .filter(Boolean)
@@ -125,7 +194,10 @@ export function SourceCards({
           <button
             type="button"
             onClick={() => setSeriesSourcesOpen((prev) => !prev)}
-            className="flex w-full cursor-pointer items-center justify-between gap-2 text-left"
+            className={cn(
+              "flex w-full cursor-pointer items-center justify-between gap-2 text-left",
+              isTouch ? "min-h-9" : "min-h-7"
+            )}
           >
             <div className="flex min-w-0 items-center gap-2">
               <span className="text-xs font-semibold text-foreground">
@@ -146,37 +218,12 @@ export function SourceCards({
 
           {seriesSourcesOpen ? (
             <div className="mt-3 space-y-3 border-t border-border/70 pt-3">
-              {onlineItems.length > 0 ? (
+              {altOnlineItems.length > 0 ? (
                 <div className="space-y-2">
                   <div className="text-xs font-medium text-muted-foreground">
                     4k影视 其他条目
                   </div>
-                  {onlineItems.map((item) => (
-                    <div
-                      key={item.id}
-                      className="flex items-center justify-between gap-2 rounded-xl border border-border/70 bg-muted/30 px-3 py-2"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-xs font-medium text-foreground">
-                          {item.title}
-                        </p>
-                        <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
-                          {item.year ? <span>{item.year}</span> : null}
-                          {item.badge ? <span>· {item.badge}</span> : null}
-                        </div>
-                      </div>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="secondary"
-                        className="h-7 shrink-0 px-2.5 text-xs"
-                        onClick={() => onSniffOnline(item)}
-                      >
-                        <Play className="size-3 fill-current" />
-                        解析播
-                      </Button>
-                    </div>
-                  ))}
+                  {altOnlineItems.map((item) => renderOnlineRow(item, "bg-muted/30"))}
                 </div>
               ) : null}
               {renderMagnetSection()}
@@ -189,6 +236,9 @@ export function SourceCards({
 
   const primaryOnline = onlineItems[0] ?? null;
   const extraOnline = onlineItems.slice(1);
+  const primaryCasting = Boolean(
+    primaryOnline && castingTargetKey === primaryOnline.detail_url
+  );
 
   return (
     <div className="flex flex-col gap-3.5">
@@ -214,18 +264,38 @@ export function SourceCards({
                   <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
                     {primaryOnline.year ? <span>{primaryOnline.year}</span> : null}
                     {primaryOnline.badge ? <span>· {primaryOnline.badge}</span> : null}
-                    <span>· 无需 TorrServer</span>
+                    <span>
+                      · {primaryOnline.media_kind === "drama" ? "进入全集目录选集投屏" : "一键自动解析并投屏"}
+                    </span>
                   </div>
                 </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  className="h-9 shrink-0 px-4 text-xs font-semibold"
-                  onClick={() => onSniffOnline(primaryOnline)}
-                >
-                  <Play className="size-3.5 fill-current" />
-                  立即在线播放
-                </Button>
+                {primaryOnline.media_kind === "drama" ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    className="h-10 w-full shrink-0 px-4 text-xs font-semibold sm:h-9 sm:w-auto"
+                    onClick={() => onOpenDetail(primaryOnline)}
+                  >
+                    <ListVideo className="size-3.5" />
+                    查看选集
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="h-10 w-full shrink-0 px-4 text-xs font-semibold sm:h-9 sm:w-auto"
+                    disabled={primaryCasting}
+                    onClick={() => onCastOnline(primaryOnline)}
+                  >
+                    {primaryCasting ? (
+                      <Loader2 className="size-3.5 animate-spin" />
+                    ) : (
+                      <Cast className="size-3.5" />
+                    )}
+                    {primaryCasting ? "解析投屏中..." : "一键在线投屏"}
+                  </Button>
+                )}
               </div>
 
               {extraOnline.length > 0 ? (
@@ -233,7 +303,10 @@ export function SourceCards({
                   <button
                     type="button"
                     onClick={() => setShowMoreOnline((prev) => !prev)}
-                    className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+                    className={cn(
+                      "inline-flex cursor-pointer items-center gap-1 rounded-md px-1 font-medium text-muted-foreground transition-colors hover:text-foreground",
+                      isTouch ? "min-h-9 text-xs" : "min-h-7 text-[11px]"
+                    )}
                   >
                     <span>
                       {showMoreOnline
@@ -249,32 +322,7 @@ export function SourceCards({
 
                   {showMoreOnline ? (
                     <div className="space-y-1.5">
-                      {extraOnline.map((item) => (
-                        <div
-                          key={item.id}
-                          className="flex items-center justify-between gap-2 rounded-xl border border-border/70 bg-muted/25 px-3 py-2"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate text-xs font-medium text-foreground">
-                              {item.title}
-                            </p>
-                            <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
-                              {item.year ? <span>{item.year}</span> : null}
-                              {item.badge ? <span>· {item.badge}</span> : null}
-                            </div>
-                          </div>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="secondary"
-                            className="h-7 shrink-0 px-2.5 text-xs"
-                            onClick={() => onSniffOnline(item)}
-                          >
-                            <Play className="size-3 fill-current" />
-                            解析投屏
-                          </Button>
-                        </div>
-                      ))}
+                      {extraOnline.map((item) => renderOnlineRow(item, "bg-muted/25"))}
                     </div>
                   ) : null}
                 </div>

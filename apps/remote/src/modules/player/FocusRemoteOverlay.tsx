@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import {
   formatBytes,
   formatDuration,
@@ -7,31 +7,19 @@ import {
   type ScheduledPowerTask,
 } from "@sniffcast/shared";
 import {
-  Activity,
-  AlertTriangle,
-  Minimize2,
-  MoonStar,
-  Pause,
-  Play,
-  Power,
-  RefreshCw,
-  Square,
-  Tv,
-  Volume1,
-  Volume2,
-  VolumeX,
+  Activity, AlertTriangle, ListVideo, Minimize2, Minus, MoonStar,
+  Pause, Play, Plus, Power, RefreshCw, Square, Tv, Volume1, Volume2, VolumeX,
 } from "lucide-react";
 import { Badge } from "@sniffcast/ui/badge";
 import { Button } from "@sniffcast/ui/button";
 import { Slider } from "@sniffcast/ui/slider";
 import { cn } from "@sniffcast/ui/utils";
-import { remoteApi } from "@/modules/hooks/client";
 import { formatCountdown } from "@/modules/power/helpers";
 import { triggerHaptic } from "@/modules/pwa/helpers";
 import type { ScreenWakeLockState } from "@/modules/pwa/useScreenWakeLock";
-import { resolvePlaybackBadgeInfo } from "@/modules/sniff/helpers";
 import { WakeLockToggleButton } from "./PwaStatusBar";
 import { RemoteYouTubeStreamStatus } from "./RemoteYouTubeStreamStatus";
+import { usePlaybackControls } from "./usePlaybackControls";
 
 interface FocusRemoteOverlayProps {
   open: boolean;
@@ -43,31 +31,29 @@ interface FocusRemoteOverlayProps {
   powerRemainingSeconds: number;
   onOpenPower: () => void;
   onOpenDevices?: () => void;
+  onOpenActiveDetail?: () => void;
   onRetryConnection?: () => void;
   onExit: () => void;
   onStatusUpdated: (status: PlaybackStatus) => void;
   onToast: (message: string, isError?: boolean) => void;
 }
 
-const SEEK_LEFT = [
-  { delta: -30, label: "-30s", title: "后退 30 秒" },
-  { delta: -10, label: "-10s", title: "后退 10 秒" },
-] as const;
-
-const SEEK_RIGHT = [
-  { delta: 10, label: "+10s", title: "快进 10 秒" },
-  { delta: 30, label: "+30s", title: "快进 30 秒" },
-] as const;
+const SEEK_LEFT = [{ delta: -30, label: "-30s", title: "后退 30 秒" }, { delta: -10, label: "-10s", title: "后退 10 秒" }] as const;
+const SEEK_RIGHT = [{ delta: 10, label: "+10s", title: "快进 10 秒" }, { delta: 30, label: "+30s", title: "快进 30 秒" }] as const;
 
 export function FocusRemoteOverlay(props: FocusRemoteOverlayProps) {
   const {
     open, status, selectedDevice, wsConnected, wakeLock,
-    powerPending, powerRemainingSeconds, onOpenPower, onOpenDevices,
+    powerPending, powerRemainingSeconds, onOpenPower, onOpenDevices, onOpenActiveDetail,
     onRetryConnection, onExit, onStatusUpdated, onToast,
   } = props;
-  const [seekDraft, setSeekDraft] = useState<number | null>(null);
-  const [volDraft, setVolDraft] = useState<number | null>(null);
-  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const ctrl = usePlaybackControls({
+    status,
+    selectedDevice,
+    wsConnected,
+    onStatusUpdated,
+    onToast,
+  });
 
   useEffect(() => {
     if (!open) return;
@@ -86,39 +72,9 @@ export function FocusRemoteOverlay(props: FocusRemoteOverlayProps) {
 
   if (!open) return null;
 
-  const transportState = status?.transport_state;
-  const isPlaying = transportState === "PLAYING";
-  const badge = resolvePlaybackBadgeInfo(transportState, wsConnected);
-  const tvName =
-    status?.device?.name || selectedDevice?.name || "未连接投屏设备";
-  const duration = Math.max(0, Math.floor(Number(status?.duration) || 0));
-  const position = Math.max(0, Math.floor(Number(status?.position) || 0));
-  const sliderMax = duration > 0 ? duration : 100;
-  const displayPos = seekDraft ?? (duration > 0 ? Math.min(position, duration) : 0);
-  const volume = Math.min(100, Math.max(0, Math.round(Number(status?.volume) || 0)));
-  const displayVol = volDraft ?? volume;
-  const muted = Boolean(status?.muted);
-  const mediaTitle = status?.media?.title?.trim() || "等待投屏播放...";
   const streamHealth = status?.stream_health ?? null;
   const magnetStats = status?.magnet_stats ?? null;
-  const controlsDisabled = !selectedDevice && !status?.device;
   const PowerIcon = powerPending?.action === "shutdown" ? Power : MoonStar;
-
-  const runAction = async (
-    key: string,
-    fn: () => Promise<PlaybackStatus>,
-    hapticMs = 12
-  ) => {
-    triggerHaptic(hapticMs);
-    setBusyAction(key);
-    try {
-      onStatusUpdated(await fn());
-    } catch (err) {
-      onToast(err instanceof Error ? err.message : String(err), true);
-    } finally {
-      setBusyAction(null);
-    }
-  };
 
   const renderSeekButton = (item: { delta: number; label: string; title: string }) => {
     const key = `rel_${item.delta}`;
@@ -128,8 +84,8 @@ export function FocusRemoteOverlay(props: FocusRemoteOverlayProps) {
         type="button"
         variant="secondary"
         className="h-12 flex-1 rounded-xl text-xs font-semibold tabular-nums active:scale-95 sm:h-14 sm:max-w-24 sm:text-sm"
-        disabled={controlsDisabled || busyAction === key}
-        onClick={() => void runAction(key, () => remoteApi.seekRelative(item.delta))}
+        disabled={ctrl.controlsDisabled || ctrl.busyAction === key}
+        onClick={() => void ctrl.seekRelative(item.delta)}
         title={item.title}
       >
         {item.label}
@@ -138,7 +94,7 @@ export function FocusRemoteOverlay(props: FocusRemoteOverlayProps) {
   };
 
   const VolumeIcon =
-    muted || displayVol === 0 ? VolumeX : displayVol < 50 ? Volume1 : Volume2;
+    ctrl.muted || ctrl.displayVol === 0 ? VolumeX : ctrl.displayVol < 50 ? Volume1 : Volume2;
 
   return (
     <div
@@ -154,27 +110,27 @@ export function FocusRemoteOverlay(props: FocusRemoteOverlayProps) {
               type="button"
               onClick={() => { triggerHaptic(8); onOpenDevices(); }}
               className="inline-flex max-w-[180px] cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-secondary px-2.5 py-1 text-xs font-semibold text-secondary-foreground transition-colors hover:bg-secondary/80 sm:max-w-[260px]"
-              title={`切换投屏设备：${tvName}`}
+              title={`切换投屏设备：${ctrl.tvName}`}
             >
               <Tv className="size-3.5 shrink-0" />
-              <span className="truncate">{tvName}</span>
+              <span className="truncate">{ctrl.tvName}</span>
             </button>
           ) : (
             <Badge
               variant="secondary"
               className="max-w-[180px] gap-1.5 px-2.5 py-1 text-xs font-semibold sm:max-w-[260px]"
-              title={tvName}
+              title={ctrl.tvName}
             >
               <Tv className="size-3.5 shrink-0" />
-              <span className="truncate">{tvName}</span>
+              <span className="truncate">{ctrl.tvName}</span>
             </Badge>
           )}
           <Badge
-            variant={badge.badgeVariant}
+            variant={ctrl.badge.badgeVariant}
             className="shrink-0 gap-1.5 px-2.5 py-1 text-[11px] font-semibold"
           >
-            <span className={cn("size-2 shrink-0 rounded-full", badge.dotClass)} />
-            <span>{badge.label}</span>
+            <span className={cn("size-2 shrink-0 rounded-full", ctrl.badge.dotClass)} />
+            <span>{ctrl.badge.label}</span>
           </Badge>
         </div>
 
@@ -249,9 +205,9 @@ export function FocusRemoteOverlay(props: FocusRemoteOverlayProps) {
           <div className="flex flex-col gap-2.5 text-center sm:text-left">
             <h2
               className="line-clamp-2 text-xl leading-snug font-bold tracking-tight text-foreground sm:text-2xl"
-              title={mediaTitle}
+              title={ctrl.mediaTitle}
             >
-              {mediaTitle}
+              {ctrl.mediaTitle}
             </h2>
 
             {status?.error ? (
@@ -275,7 +231,7 @@ export function FocusRemoteOverlay(props: FocusRemoteOverlayProps) {
                 upstreamUrl={status?.media?.upstream_url}
                 mediaTitle={status?.media?.title}
                 online={wsConnected || Boolean(status?.connected)}
-                transitioning={transportState === "TRANSITIONING"}
+                transitioning={ctrl.transportState === "TRANSITIONING"}
                 onStatusUpdated={onStatusUpdated}
                 onToast={onToast}
               />
@@ -285,25 +241,22 @@ export function FocusRemoteOverlay(props: FocusRemoteOverlayProps) {
           <section className="flex flex-col gap-6 rounded-2xl border border-border bg-card p-5 shadow-sm select-none sm:p-7">
             <div className="flex flex-col gap-2.5">
               <Slider
+                size="touch"
                 aria-label="播放进度"
                 min={0}
-                max={sliderMax}
+                max={ctrl.sliderMax}
                 step={1}
-                value={[duration > 0 ? displayPos : 0]}
-                disabled={controlsDisabled || duration <= 0}
-                onValueChange={(vals) => setSeekDraft(vals[0] ?? 0)}
-                onValueCommit={(vals) => {
-                  const target = vals[0] ?? 0;
-                  setSeekDraft(null);
-                  void runAction("seek", () => remoteApi.seek(target), 10);
-                }}
-                className="h-8 data-[disabled]:cursor-not-allowed data-[disabled]:opacity-45"
+                value={[ctrl.duration > 0 ? ctrl.displayPos : 0]}
+                disabled={ctrl.controlsDisabled || ctrl.duration <= 0}
+                onValueChange={(vals) => ctrl.setSeekDraft(vals[0] ?? 0)}
+                onValueCommit={(vals) => void ctrl.seekTo(vals[0] ?? 0)}
+                className="data-[disabled]:cursor-not-allowed data-[disabled]:opacity-45"
               />
               <div className="flex items-center justify-between text-sm font-semibold text-muted-foreground tabular-nums">
-                <span className={cn(seekDraft !== null && "text-foreground")}>
-                  {formatDuration(displayPos)}
+                <span className={cn(ctrl.seekDraft !== null && "text-foreground")}>
+                  {formatDuration(ctrl.displayPos)}
                 </span>
-                <span>{duration > 0 ? formatDuration(duration) : "--:--"}</span>
+                <span>{ctrl.duration > 0 ? formatDuration(ctrl.duration) : "--:--"}</span>
               </div>
             </div>
 
@@ -314,14 +267,12 @@ export function FocusRemoteOverlay(props: FocusRemoteOverlayProps) {
                 variant="default"
                 size="icon"
                 className="size-16 shrink-0 rounded-full shadow-md active:scale-95 sm:size-20"
-                disabled={controlsDisabled || busyAction === "toggle"}
-                onClick={() =>
-                  void runAction("toggle", () => (isPlaying ? remoteApi.pause() : remoteApi.play()), 16)
-                }
-                title={isPlaying ? "暂停" : "播放"}
-                aria-label={isPlaying ? "暂停" : "播放"}
+                disabled={ctrl.controlsDisabled || ctrl.busyAction === "toggle"}
+                onClick={() => void ctrl.togglePlay()}
+                title={ctrl.isPlaying ? "暂停" : "播放"}
+                aria-label={ctrl.isPlaying ? "暂停" : "播放"}
               >
-                {isPlaying ? (
+                {ctrl.isPlaying ? (
                   <Pause className="size-7 fill-current sm:size-8" />
                 ) : (
                   <Play className="ml-1 size-7 fill-current sm:size-8" />
@@ -330,53 +281,96 @@ export function FocusRemoteOverlay(props: FocusRemoteOverlayProps) {
               {SEEK_RIGHT.map(renderSeekButton)}
             </div>
 
-            <div className="flex flex-col gap-4 border-t border-border pt-5 sm:flex-row sm:items-center sm:gap-5">
-              <div className="flex flex-1 items-center gap-3">
+            <div className="flex flex-col gap-4 border-t border-border pt-5">
+              <div className="flex items-center gap-2.5">
                 <Button
                   type="button"
-                  variant={muted ? "destructive" : "secondary"}
+                  variant={ctrl.muted ? "destructive" : "secondary"}
                   size="icon"
                   className="size-11 shrink-0 rounded-xl active:scale-95"
-                  disabled={controlsDisabled || busyAction === "mute"}
-                  onClick={() => void runAction("mute", () => remoteApi.setMute(!muted))}
-                  title={muted ? "取消静音" : "静音"}
-                  aria-label={muted ? "取消静音" : "静音"}
+                  disabled={ctrl.controlsDisabled || ctrl.busyAction === "mute"}
+                  onClick={() => void ctrl.toggleMute()}
+                  title={ctrl.muted ? "取消静音" : "静音"}
+                  aria-label={ctrl.muted ? "取消静音" : "静音"}
                 >
                   <VolumeIcon className="size-5" />
                 </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className="size-11 shrink-0 rounded-xl active:scale-95"
+                  disabled={ctrl.controlsDisabled || ctrl.busyAction === "volume"}
+                  onClick={() => void ctrl.stepVolume(-5)}
+                  aria-label="音量减 5%"
+                  title="音量 -5%"
+                >
+                  <Minus className="size-4" />
+                </Button>
                 <div className="min-w-0 flex-1">
                   <Slider
+                    size="touch"
                     aria-label="投屏设备音量"
                     min={0}
                     max={100}
                     step={1}
-                    value={[muted ? 0 : displayVol]}
-                    disabled={controlsDisabled}
-                    onValueChange={(vals) => setVolDraft(vals[0] ?? 0)}
-                    onValueCommit={(vals) => {
-                      const target = vals[0] ?? 0;
-                      setVolDraft(null);
-                      void runAction("volume", () => remoteApi.setVolume(target), 10);
-                    }}
-                    className="h-8 data-[disabled]:cursor-not-allowed data-[disabled]:opacity-45"
+                    value={[ctrl.muted ? 0 : ctrl.displayVol]}
+                    disabled={ctrl.controlsDisabled}
+                    onValueChange={(vals) => ctrl.setVolDraft(vals[0] ?? 0)}
+                    onValueCommit={(vals) => void ctrl.commitVolume(vals[0] ?? 0)}
+                    className="data-[disabled]:cursor-not-allowed data-[disabled]:opacity-45"
                   />
                 </div>
-                <span className="w-11 shrink-0 text-right text-sm font-semibold text-muted-foreground tabular-nums">
-                  {displayVol}%
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className="size-11 shrink-0 rounded-xl active:scale-95"
+                  disabled={ctrl.controlsDisabled || ctrl.busyAction === "volume"}
+                  onClick={() => void ctrl.stepVolume(5)}
+                  aria-label="音量加 5%"
+                  title="音量 +5%"
+                >
+                  <Plus className="size-4" />
+                </Button>
+                <span className="w-10 shrink-0 text-right text-sm font-semibold text-muted-foreground tabular-nums">
+                  {ctrl.displayVol}%
                 </span>
               </div>
 
-              <Button
-                type="button"
-                variant="destructive"
-                className="h-11 shrink-0 gap-2 rounded-xl px-4 text-xs font-semibold active:scale-95 sm:text-sm"
-                disabled={controlsDisabled || busyAction === "stop"}
-                onClick={() => void runAction("stop", () => remoteApi.stop(), 20)}
-                title="停止投屏"
-              >
-                <Square className="size-3.5 fill-current" />
-                <span>停止投屏</span>
-              </Button>
+              <div className="flex items-center gap-2.5">
+                {onOpenActiveDetail ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="h-11 flex-1 gap-2 rounded-xl px-4 text-xs font-semibold active:scale-95 sm:text-sm"
+                    onClick={() => {
+                      triggerHaptic(8);
+                      onExit();
+                      onOpenActiveDetail();
+                    }}
+                  >
+                    <ListVideo className="size-4" />
+                    <span>
+                      {(status?.catalog_context?.total_episodes ?? 0) > 1 ? "切换选集" : "影片详情"}
+                    </span>
+                  </Button>
+                ) : null}
+                <Button
+                  type="button"
+                  variant="destructive"
+                  className={cn(
+                    "h-11 gap-2 rounded-xl px-4 text-xs font-semibold active:scale-95 sm:text-sm",
+                    onOpenActiveDetail ? "flex-1" : "w-full"
+                  )}
+                  disabled={ctrl.controlsDisabled || ctrl.busyAction === "stop"}
+                  onClick={() => void ctrl.stop()}
+                  title="停止投屏"
+                >
+                  <Square className="size-3.5 fill-current" />
+                  <span>停止投屏</span>
+                </Button>
+              </div>
             </div>
           </section>
         </div>

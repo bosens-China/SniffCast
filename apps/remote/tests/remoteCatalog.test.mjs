@@ -3,10 +3,20 @@ import assert from "node:assert/strict";
 
 import { GatewayClient } from "@sniffcast/shared/client";
 import {
-  appendUniqueCards,
   classifySmartInput,
   normalizeDirectInput,
 } from "../src/modules/catalog/helpers.ts";
+import {
+  buildRemoteUrl,
+  catalogContextToDetailRoute,
+  createHomeRoute,
+  createSearchRoute,
+  detailCardToRoute,
+  getBackLabelForRoute,
+  getRouteSection,
+  parseRemoteRoute,
+  routeToDetailCard,
+} from "../src/modules/routing/routes.ts";
 
 test("classifySmartInput distinguishes movie queries from direct links and magnets", () => {
   assert.equal(classifySmartInput(""), "empty");
@@ -32,27 +42,6 @@ test("normalizeDirectInput prepends https for bare domain URLs only", () => {
   assert.equal(normalizeDirectInput("magnet:?xt=urn:btih:abc"), "magnet:?xt=urn:btih:abc");
   assert.equal(normalizeDirectInput("www.4kvm.net/play/1"), "https://www.4kvm.net/play/1");
   assert.equal(normalizeDirectInput("流浪地球"), "流浪地球");
-});
-
-test("appendUniqueCards deduplicates paginated cards and preserves order", () => {
-  const cardA = {
-    id: "cilixiong:movie:1",
-    source: "cilixiong",
-    title: "肖申克的救赎",
-    year: "1994",
-    rating: "9.7",
-    badge: "",
-    poster_url: "",
-    detail_url: "https://www.cilixiong.org/movie/1.html",
-    media_kind: "movie",
-  };
-  const cardB = { ...cardA, id: "cilixiong:movie:2", title: "霸王别姬" };
-
-  const merged = appendUniqueCards([cardA], [cardA, cardB]);
-  assert.deepEqual(
-    merged.map((c) => c.id),
-    ["cilixiong:movie:1", "cilixiong:movie:2"]
-  );
 });
 
 test("GatewayClient catalog endpoints and site URL config patch use expected URLs", async () => {
@@ -84,8 +73,32 @@ test("GatewayClient catalog endpoints and site URL config patch use expected URL
     });
     await client.getTorrServerStatus();
     await client.installTorrServer();
+    await client.searchCatalogYouTube("庆余年", 18, 18);
+    await client.setCatalogPlaybackContext({
+      media_url: "http://192.168.1.9:8000/proxy/p1/index.m3u8",
+      source: "4kvm",
+      detail_url: "https://www.4kvm.net/play/qyn",
+      title: "庆余年",
+    });
+    await client.listSearchHistory();
+    await client.deleteSearchHistory("庆余年");
+    await client.deleteSearchHistory();
 
-    assert.equal(calls.length, 6);
+    assert.equal(calls.length, 11);
+    assert.equal(
+      calls[6].url,
+      "http://192.168.1.9:8000/api/catalog/search/youtube?q=%E5%BA%86%E4%BD%99%E5%B9%B4&offset=18&limit=18"
+    );
+    assert.equal(calls[7].url, "http://192.168.1.9:8000/api/catalog/playback-context");
+    assert.equal(calls[7].init.method, "POST");
+    assert.equal(calls[8].url, "http://192.168.1.9:8000/api/catalog/search-history");
+    assert.equal(
+      calls[9].url,
+      "http://192.168.1.9:8000/api/catalog/search-history?q=%E5%BA%86%E4%BD%99%E5%B9%B4"
+    );
+    assert.equal(calls[9].init.method, "DELETE");
+    assert.equal(calls[10].url, "http://192.168.1.9:8000/api/catalog/search-history");
+    assert.equal(calls[10].init.method, "DELETE");
     assert.equal(
       calls[0].url,
       "http://192.168.1.9:8000/api/catalog/feed?feed=douban_top250&page=2&refresh=true"
@@ -109,4 +122,65 @@ test("GatewayClient catalog endpoints and site URL config patch use expected URL
   } finally {
     globalThis.fetch = origFetch;
   }
+});
+
+test("remote URL router round-trips home, search, detail, sniff, and history routes", () => {
+  assert.equal(buildRemoteUrl(createHomeRoute("douban_top250", 1)), "/");
+  assert.equal(buildRemoteUrl(createHomeRoute("hot", 1)), "/?feed=hot");
+  assert.equal(buildRemoteUrl(createHomeRoute("douban_top250", 3)), "/?page=3");
+  assert.deepEqual(parseRemoteRoute("/", "?feed=hot&page=2"), {
+    name: "home",
+    feed: "hot",
+    page: 2,
+  });
+
+  const searchRoute = createSearchRoute("庆余年", "youtube");
+  const searchUrl = buildRemoteUrl(searchRoute);
+  assert.equal(searchUrl, "/search?q=%E5%BA%86%E4%BD%99%E5%B9%B4&tab=youtube");
+  const [searchPath, searchQs] = searchUrl.split("?");
+  assert.deepEqual(parseRemoteRoute(searchPath, `?${searchQs}`), searchRoute);
+  assert.equal(getRouteSection(searchRoute), "discover");
+
+  const card = {
+    id: "4kvm:ep1",
+    source: "4kvm",
+    title: "庆余年 第二季",
+    year: "2024",
+    rating: "8.0",
+    badge: "全36集",
+    poster_url: "/api/catalog/poster?url=https%3A%2F%2Fimg.example.com%2Fp.jpg",
+    detail_url: "https://www.4kvm.net/play/qyn2",
+    media_kind: "drama",
+  };
+  const detailRoute = detailCardToRoute(card);
+  const detailUrl = buildRemoteUrl(detailRoute);
+  const [detailPath, detailQs] = detailUrl.split("?");
+  const parsedDetail = parseRemoteRoute(detailPath, `?${detailQs}`);
+  assert.deepEqual(parsedDetail, detailRoute);
+  assert.equal(routeToDetailCard(parsedDetail).title, "庆余年 第二季");
+
+  assert.equal(getRouteSection(parseRemoteRoute("/sniff", "")), "sniff");
+  assert.equal(getRouteSection(parseRemoteRoute("/history", "")), "history");
+  assert.equal(getBackLabelForRoute(searchRoute), "返回搜索结果");
+  assert.equal(getBackLabelForRoute(createHomeRoute("hot", 1)), "返回热播榜");
+  assert.equal(getBackLabelForRoute(null), "返回首页");
+
+  const resumedRoute = catalogContextToDetailRoute({
+    source: "4kvm",
+    detail_url: "https://www.4kvm.net/play/qyn2",
+    title: "庆余年 第二季",
+    year: "2024",
+    rating: "8.0",
+    poster_url: "",
+    media_kind: "drama",
+    badge: "全36集",
+    series_key: "4kvm:https://www.4kvm.net/play/qyn2",
+    episode_url: "https://www.4kvm.net/play/e2",
+    episode_label: "第 2 集",
+    episode_index: 1,
+    total_episodes: 36,
+  });
+  assert.equal(resumedRoute.name, "detail");
+  assert.equal(resumedRoute.title, "庆余年 第二季");
+  assert.equal(resumedRoute.mediaKind, "drama");
 });
