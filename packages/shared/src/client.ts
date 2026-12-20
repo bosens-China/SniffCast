@@ -1,12 +1,17 @@
 import type { TestCastMode } from "./constants";
+import type { LocalCast, LocalPage, LocalQuery } from "./local/media";
 import type {
   CatalogDetailResponse,
   CatalogFeedKind,
   CatalogFeedResponse,
+  CatalogPlaybackContextPayload,
   CatalogResolveParams,
+  CatalogSearchHistoryResponse,
   CatalogSearchResponse,
   CatalogWatchedPayload,
   CatalogWatchedProgress,
+  CatalogYouTubePageResponse,
+  PlaybackCatalogContext,
   TorrServerStatus,
 } from "./catalog/types";
 import type { PowerSchedulePayload, PowerStatus } from "./power/types";
@@ -120,7 +125,7 @@ export class GatewayClient {
     ) {
       return 35_000;
     }
-    if (path.startsWith("/api/catalog/")) {
+    if (path.startsWith("/api/catalog/") || path.startsWith("/api/local/")) {
       return 25_000;
     }
     return 12_000;
@@ -193,30 +198,21 @@ export class GatewayClient {
 
   health() { return this.request<GatewayHealth>("/api/health"); }
   getConfig() { return this.request<GatewayConfigResponse>("/api/config"); }
-  updateConfig(patch: GatewayConfigPatch) {
-    return this.post<GatewayConfigResponse>("/api/config", { ...patch });
-  }
+  updateConfig(patch: GatewayConfigPatch) { return this.post<GatewayConfigResponse>("/api/config", { ...patch }); }
   listDevices() { return this.request<DeviceListResponse>("/api/devices"); }
-  scanDevices(timeout?: number) {
-    return this.post<DeviceListResponse>(`/api/devices/scan${timeout ? `?timeout=${timeout}` : ""}`);
-  }
-  addDevice(target: string) {
-    return this.post<DeviceListResponse & { device: DlnaDevice }>("/api/devices/add", { target });
-  }
-  removeDevice(target: string) {
-    return this.post<DeviceListResponse & { ok: boolean }>("/api/devices/remove", { target });
-  }
-  selectDevice(target: string) {
-    return this.post<{ selected: DlnaDevice; status: PlaybackStatus }>("/api/devices/select", { target });
-  }
-  getCapabilities(refresh = false) {
-    return this.request<DeviceCapabilities>(`/api/devices/capabilities?refresh=${refresh}`);
-  }
+  scanDevices(timeout?: number) { return this.post<DeviceListResponse>(`/api/devices/scan${timeout ? `?timeout=${timeout}` : ""}`); }
+  addDevice(target: string) { return this.post<DeviceListResponse & { device: DlnaDevice }>("/api/devices/add", { target }); }
+  removeDevice(target: string) { return this.post<DeviceListResponse & { ok: boolean }>("/api/devices/remove", { target }); }
+  selectDevice(target: string) { return this.post<{ selected: DlnaDevice; status: PlaybackStatus }>("/api/devices/select", { target }); }
+  getCapabilities(refresh = false) { return this.request<DeviceCapabilities>(`/api/devices/capabilities?refresh=${refresh}`); }
   getStatus(deviceTarget?: string) {
     const qs = deviceTarget ? `?device=${encodeURIComponent(deviceTarget)}` : "";
     return this.request<PlaybackStatus>(`/api/status${qs}`);
   }
   castDirect(payload: CastDirectPayload) { return this.post<PlaybackStatus>("/api/cast/url", { ...payload }); }
+  castLocal(payload: LocalCast) { return this.post<PlaybackStatus>("/api/cast/local", { ...payload }); }
+  browseLocal(query: LocalQuery) { return this.post<LocalPage>("/api/local/browse", { ...query }); }
+  changeShare(action: "add" | "remove", value: string) { return this.post<{ ok: boolean }>("/api/local/share", { action, value }); }
   castProxy(payload: CastProxyPayload) { return this.post<PlaybackStatus>("/api/cast/proxy", { ...payload }); }
   castYouTube(payload: CastYouTubePayload) { return this.post<PlaybackStatus>("/api/cast/youtube", { ...payload }); }
   castMagnet(payload: CastMagnetPayload) { return this.post<PlaybackStatus>("/api/cast/magnet", { ...payload }); }
@@ -347,32 +343,29 @@ export class GatewayClient {
     return this.post<BrowserAuthStatus>("/api/sniff/auth/clear");
   }
 
-  listHistory() {
-    return this.request<{ items: HistoryItem[] }>("/api/history");
-  }
-
+  listHistory() { return this.request<{ items: HistoryItem[] }>("/api/history"); }
+  clearHistory() { return this.request<{ ok: boolean; items: HistoryItem[] }>("/api/history", { method: "DELETE" }); }
   deleteHistory(id: string) {
-    return this.request<{ ok: boolean }>(`/api/history/${encodeURIComponent(id)}`, {
-      method: "DELETE",
-    });
+    return this.request<{ ok: boolean }>(`/api/history/${encodeURIComponent(id)}`, { method: "DELETE" });
   }
 
-  getCatalogFeed(
-    feed: CatalogFeedKind = "douban_top250",
-    page = 1,
-    refresh = false
-  ) {
-    const qs = new URLSearchParams({
-      feed,
-      page: String(page),
-      ...(refresh ? { refresh: "true" } : {}),
-    });
+  getCatalogFeed(feed: CatalogFeedKind = "douban_top250", page = 1, refresh = false) {
+    const qs = new URLSearchParams({ feed, page: String(page), ...(refresh ? { refresh: "true" } : {}) });
     return this.request<CatalogFeedResponse>(`/api/catalog/feed?${qs.toString()}`);
   }
 
   searchCatalog(query: string) {
-    const qs = new URLSearchParams({ q: query.trim() });
-    return this.request<CatalogSearchResponse>(`/api/catalog/search?${qs.toString()}`);
+    return this.request<CatalogSearchResponse>(`/api/catalog/search?${new URLSearchParams({ q: query.trim() })}`);
+  }
+
+  searchCatalogYouTube(query: string, offset = 0, limit = 18) {
+    const qs = new URLSearchParams({ q: query.trim(), offset: String(offset), limit: String(limit) });
+    return this.request<CatalogYouTubePageResponse>(`/api/catalog/search/youtube?${qs.toString()}`);
+  }
+  listSearchHistory() { return this.request<CatalogSearchHistoryResponse>("/api/catalog/search-history"); }
+  deleteSearchHistory(query?: string) {
+    const qs = query?.trim() ? `?${new URLSearchParams({ q: query.trim() })}` : "";
+    return this.request<CatalogSearchHistoryResponse>(`/api/catalog/search-history${qs}`, { method: "DELETE" });
   }
 
   resolveCatalogItem(params: CatalogResolveParams) {
@@ -388,6 +381,11 @@ export class GatewayClient {
 
   markCatalogEpisodeWatched(payload: CatalogWatchedPayload) {
     return this.post<CatalogWatchedProgress>("/api/catalog/watched", { ...payload });
+  }
+  setCatalogPlaybackContext(payload: CatalogPlaybackContextPayload) {
+    return this.post<{ ok: boolean; catalog_context: PlaybackCatalogContext }>(
+      "/api/catalog/playback-context", { ...payload }
+    );
   }
 
   getPowerStatus() { return this.request<PowerStatus>("/api/power/status"); }

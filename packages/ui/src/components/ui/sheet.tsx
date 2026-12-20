@@ -18,7 +18,7 @@ const sheetVariants = cva(
         left:
           "inset-y-0 left-0 h-full w-full max-w-xs border-r p-5 overflow-y-auto",
         bottom:
-          "inset-x-0 bottom-0 max-h-[85dvh] w-full rounded-t-2xl border-t p-4 overflow-y-auto",
+          "inset-x-0 bottom-0 max-h-[88dvh] w-full rounded-t-2xl border-t px-4 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))] overflow-y-auto",
         top:
           "inset-x-0 top-0 max-h-[85dvh] w-full rounded-b-2xl border-b p-4 overflow-y-auto",
       },

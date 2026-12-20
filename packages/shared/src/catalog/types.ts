@@ -58,6 +58,40 @@ export interface CatalogWatchedPayload {
   watched?: boolean;
 }
 
+export interface PlaybackCatalogContext {
+  source: CatalogSourceKind | "";
+  detail_url: string;
+  title: string;
+  year: string;
+  rating: string;
+  poster_url: string;
+  media_kind: CatalogMediaKind;
+  badge: string;
+  series_key: string;
+  episode_url: string;
+  episode_label: string;
+  episode_index: number;
+  total_episodes: number;
+}
+
+export interface CatalogPlaybackContextPayload {
+  media_url: string;
+  source?: CatalogSourceKind | "";
+  detail_url?: string;
+  title?: string;
+  year?: string;
+  rating?: string;
+  poster_url?: string;
+  media_kind?: CatalogMediaKind;
+  badge?: string;
+  series_key?: string;
+  episodes?: CatalogEpisodeItem[];
+  episode_index?: number;
+  episode_url?: string;
+  episode_label?: string;
+  device_target?: string;
+}
+
 export interface CatalogFeedResponse {
   feed: CatalogFeedKind;
   page: number;
@@ -74,8 +108,27 @@ export interface CatalogSearchResponse {
   online_items: CatalogCard[];
   magnet_items: CatalogCard[];
   youtube_items: CatalogYouTubeItem[];
+  youtube_has_more?: boolean;
   errors: Record<string, string>;
   torrserver_available: boolean;
+}
+
+export interface CatalogYouTubePageResponse {
+  query: string;
+  offset: number;
+  limit: number;
+  items: CatalogYouTubeItem[];
+  has_more: boolean;
+  error: string | null;
+}
+
+export interface CatalogSearchHistoryItem {
+  query: string;
+  updated_at: number;
+}
+
+export interface CatalogSearchHistoryResponse {
+  items: CatalogSearchHistoryItem[];
 }
 
 export interface CatalogDetailResponse {

@@ -35,6 +35,8 @@ export interface GatewayConfigResponse {
   network_candidates: NetworkCandidate[];
 }
 
+import type { PlaybackCatalogContext } from "./catalog/types";
+
 export interface DlnaDevice {
   udn: string;
   name: string;
@@ -57,13 +59,7 @@ export interface DeviceCapabilities {
 }
 
 export type MediaFormat =
-  | "hls"
-  | "mp4"
-  | "mkv"
-  | "flv"
-  | "dash"
-  | "blob_unresolved"
-  | "other";
+  | "hls" | "mp4" | "mkv" | "flv" | "dash" | "blob_unresolved" | "other";
 
 export type MediaSourceKind = "direct" | "blob_resolved" | "blob_only";
 
@@ -229,6 +225,7 @@ export interface PlaybackStatus {
   media: PlaybackMediaInfo;
   magnet_stats?: MagnetRuntimeStats | null;
   stream_health?: StreamHealth | null;
+  catalog_context?: PlaybackCatalogContext | null;
   lan_ip: string;
   base_url: string;
   error: string | null;
@@ -243,6 +240,8 @@ export interface HistoryItem {
   duration: number;
   subtitle_url?: string | null;
   poster_url?: string | null;
+  catalog_context?: PlaybackCatalogContext | null;
+  extra?: Record<string, unknown>;
   updated_at: number;
 }
 
