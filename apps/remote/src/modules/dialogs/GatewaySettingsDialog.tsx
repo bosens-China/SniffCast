@@ -24,6 +24,8 @@ import {
   SelectValue,
 } from "@sniffcast/ui/select";
 import { cn } from "@sniffcast/ui/utils";
+import { SiteProbeHint } from "@/modules/connectivity/SourceConnectivityBanner";
+import type { SourceConnectivityState } from "@/modules/connectivity/useSourceConnectivity";
 import { remoteApi } from "@/modules/hooks/client";
 import { ResponsiveModal } from "@/modules/viewport/ResponsiveModal";
 import { useViewport } from "@/modules/viewport/useViewport";
@@ -38,6 +40,7 @@ interface GatewaySettingsDialogProps {
   onCompleteAuth: () => Promise<void>;
   onClearAuth: () => Promise<void>;
   onSaved: () => void;
+  connectivity?: SourceConnectivityState;
   onToast: (message: string, isError?: boolean) => void;
 }
 
@@ -53,6 +56,7 @@ export function GatewaySettingsDialog({
   onCompleteAuth,
   onClearAuth,
   onSaved,
+  connectivity,
   onToast,
 }: GatewaySettingsDialogProps) {
   const { isDesktop } = useViewport();
@@ -137,6 +141,9 @@ export function GatewaySettingsDialog({
     </Badge>
   );
 
+  const siteStatus = (id: "4kvm" | "cilixiong" | "youtube") =>
+    connectivity?.report?.sources.find((item) => item.id === id);
+
   const advancedFields = (
     <div className="flex flex-col gap-3.5">
       <div className="flex flex-col gap-1.5">
@@ -183,9 +190,12 @@ export function GatewaySettingsDialog({
           内置影视资源站点（域名更换时可随时修改）
         </p>
         <div className="flex flex-col gap-1">
-          <label htmlFor="cfg4kvmUrl" className="text-[11px] font-medium text-muted-foreground">
-            4k影视（在线秒播）
-          </label>
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="cfg4kvmUrl" className="text-[11px] font-medium text-muted-foreground">
+              4k影视（在线秒播）
+            </label>
+            <SiteProbeHint status={siteStatus("4kvm")} checking={Boolean(connectivity?.checking)} />
+          </div>
           <Input
             id="cfg4kvmUrl"
             type="url"
@@ -196,9 +206,12 @@ export function GatewaySettingsDialog({
           />
         </div>
         <div className="flex flex-col gap-1">
-          <label htmlFor="cfgCilixiongUrl" className="text-[11px] font-medium text-muted-foreground">
-            磁力熊（豆瓣高分与磁力）
-          </label>
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="cfgCilixiongUrl" className="text-[11px] font-medium text-muted-foreground">
+              磁力熊（豆瓣高分与磁力）
+            </label>
+            <SiteProbeHint status={siteStatus("cilixiong")} checking={Boolean(connectivity?.checking)} />
+          </div>
           <Input
             id="cfgCilixiongUrl"
             type="url"

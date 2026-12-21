@@ -1,12 +1,23 @@
 import { useState } from "react";
-import type { CatalogCard, CatalogSearchResponse, CatalogYouTubeItem } from "@sniffcast/shared";
+import type {
+  CatalogCard,
+  CatalogConnectivityResponse,
+  CatalogSearchResponse,
+  CatalogYouTubeItem,
+} from "@sniffcast/shared";
 import {
-  AlertTriangle, ArrowLeft, Cast, ChevronRight, Film, ListVideo, Loader2, Magnet, Play, Settings2, Star,
+  AlertTriangle, ArrowLeft, Cast, ChevronRight, Film, ListVideo, Loader2, Magnet, Play, Star,
 } from "lucide-react";
 import { Badge } from "@sniffcast/ui/badge";
 import { Button } from "@sniffcast/ui/button";
 import { Card, CardContent } from "@sniffcast/ui/card";
 import { cn } from "@sniffcast/ui/utils";
+import {
+  SearchSourceTabs,
+  UnreachableSourceNotice,
+  isSearchSourceUnreachable,
+  type SearchTabItem,
+} from "@/modules/connectivity/SearchSourceTabs";
 import type { SearchSourceTab } from "@/modules/routing/routes";
 import { useViewport } from "@/modules/viewport/useViewport";
 import { YouTubeSearchSection } from "./detail/YouTubeSearchSection";
@@ -19,6 +30,7 @@ interface CatalogSearchResultsProps {
   error: string | null;
   youtubeHasMore: boolean;
   youtubeLoadingMore: boolean;
+  connectivityReport?: CatalogConnectivityResponse | null;
   torrserverReady?: boolean;
   castingTargetKey?: string | null;
   onSelectTab: (tab: SearchSourceTab) => void;
@@ -29,7 +41,6 @@ interface CatalogSearchResultsProps {
   onCastYouTube: (item: CatalogYouTubeItem) => void;
   onOpenYouTubeOptions: (item: CatalogYouTubeItem) => void;
   onLoadMoreYouTube: () => void;
-  onOpenSettings: () => void;
 }
 
 function CardBackdropPoster({
@@ -92,9 +103,9 @@ function CardBackdropPoster({
 
 export function CatalogSearchResults({
   query, selectedTab, loading, result, error,
-  youtubeHasMore, youtubeLoadingMore, torrserverReady, castingTargetKey,
+  youtubeHasMore, youtubeLoadingMore, connectivityReport, torrserverReady, castingTargetKey,
   onSelectTab, onBackToFeed, onSelectItem, onPrefetchItem, onCastOnline,
-  onCastYouTube, onOpenYouTubeOptions, onLoadMoreYouTube, onOpenSettings,
+  onCastYouTube, onOpenYouTubeOptions, onLoadMoreYouTube,
 }: CatalogSearchResultsProps) {
   const { isDesktop } = useViewport();
   const isTouch = !isDesktop;
@@ -103,15 +114,24 @@ export function CatalogSearchResults({
   const youtubeItems = result?.youtube_items ?? [];
   const magnetItems = result?.magnet_items ?? [];
   const errors = result?.errors ?? {};
-  const sourceErrors = Object.values(errors);
   const torrAvailable = torrserverReady ?? result?.torrserver_available ?? true;
   const totalCount = onlineItems.length + youtubeItems.length + magnetItems.length;
+  const hasSearchResult = Boolean(result);
+  const onlineUnreachable = isSearchSourceUnreachable("4kvm", onlineItems.length, errors, connectivityReport, hasSearchResult);
+  const youtubeUnreachable = isSearchSourceUnreachable("youtube", youtubeItems.length, errors, connectivityReport, hasSearchResult);
+  const magnetUnreachable = isSearchSourceUnreachable("cilixiong", magnetItems.length, errors, connectivityReport, hasSearchResult);
+  const allUnreachable = onlineUnreachable && youtubeUnreachable && magnetUnreachable;
+  const unreachableLabels = [
+    onlineUnreachable ? "4k影视" : "",
+    youtubeUnreachable ? "YouTube" : "",
+    magnetUnreachable ? "磁力熊" : "",
+  ].filter(Boolean);
 
-  const tabs: Array<{ id: SearchSourceTab; label: string; count: string }> = [
+  const tabs: SearchTabItem[] = [
     { id: "all", label: "全部", count: `${totalCount}${youtubeHasMore ? "+" : ""}` },
-    { id: "online", label: "在线 4k", count: String(onlineItems.length) },
-    { id: "youtube", label: "YouTube", count: `${youtubeItems.length}${youtubeHasMore ? "+" : ""}` },
-    { id: "magnet", label: "磁力熊", count: String(magnetItems.length) },
+    { id: "online", label: "在线 4k", count: onlineUnreachable ? "—" : String(onlineItems.length), unreachable: onlineUnreachable },
+    { id: "youtube", label: "YouTube", count: youtubeUnreachable ? "—" : `${youtubeItems.length}${youtubeHasMore ? "+" : ""}`, unreachable: youtubeUnreachable },
+    { id: "magnet", label: "磁力熊", count: magnetUnreachable ? "—" : String(magnetItems.length), unreachable: magnetUnreachable },
   ];
 
   const renderOnlineSection = () => (
@@ -316,74 +336,37 @@ export function CatalogSearchResults({
         </Card>
       ) : (
         <>
-          <div
-            role="tablist"
-            aria-label="搜索片源筛选"
-            className="flex w-full items-center justify-between gap-0.5 rounded-lg border border-border bg-muted/50 p-1 sm:justify-start sm:gap-1 lg:p-0.5"
-          >
-            {tabs.map((tab) => {
-              const active = selectedTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => onSelectTab(tab.id)}
-                  className={cn(
-                    "inline-flex flex-auto cursor-pointer items-center justify-center gap-1 rounded-md font-medium whitespace-nowrap transition-colors sm:flex-none",
-                    isTouch
-                      ? "min-h-9 px-1.5 py-1.5 text-[11px] sm:px-3 sm:text-xs"
-                      : "min-h-7 px-2.5 py-1 text-xs",
-                    active
-                      ? "bg-card text-foreground shadow-2xs"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  <span>{tab.label}</span>
-                  <span className="rounded-full bg-muted px-1 text-[10px] text-muted-foreground tabular-nums sm:px-1.5">
-                    {tab.count}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          {sourceErrors.length > 0 ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-muted/40 px-3 py-2 text-[11px] text-muted-foreground">
-              <div className="flex min-w-0 items-center gap-1.5">
-                <AlertTriangle className="size-3.5 shrink-0 text-amber-500" />
-                <span className="truncate">{sourceErrors.join("；")}</span>
-              </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className={cn("shrink-0", isTouch ? "h-9 px-2.5 text-xs" : "h-7 px-2 text-[11px]")}
-                onClick={onOpenSettings}
-              >
-                <Settings2 className="size-3" />
-                站点设置
-              </Button>
-            </div>
-          ) : null}
+          <SearchSourceTabs
+            tabs={tabs}
+            selectedTab={selectedTab}
+            isTouch={isTouch}
+            onSelectTab={onSelectTab}
+          />
 
           {selectedTab === "online" ? (
-            renderOnlineSection()
+            onlineUnreachable ? <UnreachableSourceNotice label="4k影视" /> : renderOnlineSection()
           ) : selectedTab === "youtube" ? (
-            renderYouTubeSection()
+            youtubeUnreachable ? <UnreachableSourceNotice label="YouTube" /> : renderYouTubeSection()
           ) : selectedTab === "magnet" ? (
-            renderMagnetSection()
+            magnetUnreachable ? <UnreachableSourceNotice label="磁力熊" /> : renderMagnetSection()
           ) : visibleAllSections.length > 0 ? (
             <div className="flex flex-col gap-3.5">
               {visibleAllSections.map((section) => (
                 <div key={section.key}>{section.render()}</div>
               ))}
             </div>
+          ) : allUnreachable ? (
+            <Card className="border-border bg-card">
+              <CardContent className="flex items-center justify-center gap-2 py-8 text-center text-xs text-muted-foreground">
+                <span className="size-2 shrink-0 rounded-full bg-amber-500" aria-hidden="true" />
+                <span>当前片源暂无法连接，请确认网络或代理已开启后刷新页面。</span>
+              </CardContent>
+            </Card>
           ) : (
             <Card className="border-border bg-card">
               <CardContent className="py-8 text-center text-xs text-muted-foreground">
                 暂未找到与「{query}」相关的片源，可尝试更换关键词或直接粘贴视频链接。
+                {unreachableLabels.length > 0 ? `（${unreachableLabels.join("、")}当前无法连接）` : ""}
               </CardContent>
             </Card>
           )}

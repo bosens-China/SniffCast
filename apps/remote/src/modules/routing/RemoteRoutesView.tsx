@@ -2,6 +2,7 @@ import { Activity, useState } from "react";
 import { Navigate, useLocation } from "react-router";
 import type {
   CatalogCard,
+  CatalogConnectivityResponse,
   CatalogEpisodeItem,
   CatalogFeedKind,
   CatalogYouTubeItem,
@@ -36,6 +37,7 @@ interface RemoteRoutesViewProps {
   backLabel: string;
   showDetailHomeShortcut: boolean;
   catalog: CatalogController;
+  connectivityReport?: CatalogConnectivityResponse | null;
   gateway: GatewayController;
   inlineCast: InlineCastController;
   torrGate: TorrGateController;
@@ -80,6 +82,7 @@ export function RemoteRoutesView({
   backLabel,
   showDetailHomeShortcut,
   catalog,
+  connectivityReport,
   gateway,
   inlineCast,
   torrGate,
@@ -137,6 +140,7 @@ export function RemoteRoutesView({
     catalog,
     history: gateway.history,
     refreshingHistory: gateway.refreshingHistory,
+    connectivityReport,
     torrserverReady: torrGate.ready,
     hasSelectedDevice: Boolean(gateway.selectedDevice),
     playingEpisodeUrl,

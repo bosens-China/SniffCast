@@ -83,8 +83,10 @@ test("GatewayClient catalog endpoints and site URL config patch use expected URL
     await client.listSearchHistory();
     await client.deleteSearchHistory("庆余年");
     await client.deleteSearchHistory();
+    await client.checkCatalogConnectivity();
 
-    assert.equal(calls.length, 11);
+    assert.equal(calls.length, 12);
+    assert.equal(calls[11].url, "http://192.168.1.9:8000/api/catalog/connectivity");
     assert.equal(
       calls[6].url,
       "http://192.168.1.9:8000/api/catalog/search/youtube?q=%E5%BA%86%E4%BD%99%E5%B9%B4&offset=18&limit=18"

@@ -4,6 +4,7 @@ import type {
   YouTubeQuality,
 } from "@sniffcast/shared";
 import { YouTubeOptionsDialog } from "@/modules/cast/YouTubeOptionsDialog";
+import type { SourceConnectivityState } from "@/modules/connectivity/useSourceConnectivity";
 import type { useRemoteGateway } from "@/modules/hooks/useRemoteGateway";
 import type { useTorrServerGate } from "@/modules/hooks/useTorrServerGate";
 import { HostPowerDialog } from "@/modules/power/HostPowerDialog";
@@ -36,6 +37,7 @@ interface RemoteDialogsHostProps {
   onSettingsOpenChange: (open: boolean) => void;
   onCastSuccess: (status: PlaybackStatus) => void;
   onSettingsSaved: () => void;
+  connectivity: SourceConnectivityState;
   onToast: (message: string, isError?: boolean) => void;
 }
 
@@ -55,6 +57,7 @@ export function RemoteDialogsHost({
   onSettingsOpenChange,
   onCastSuccess,
   onSettingsSaved,
+  connectivity,
   onToast,
 }: RemoteDialogsHostProps) {
   return (
@@ -101,6 +104,7 @@ export function RemoteDialogsHost({
         onCompleteAuth={() => gateway.completeAuth()}
         onClearAuth={gateway.clearAuth}
         onSaved={onSettingsSaved}
+        connectivity={connectivity}
         onToast={onToast}
       />
       <TorrServerInstallDialog

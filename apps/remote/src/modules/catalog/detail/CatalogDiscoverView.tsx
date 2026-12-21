@@ -1,5 +1,6 @@
 import type {
   CatalogCard,
+  CatalogConnectivityResponse,
   CatalogEpisodeItem,
   CatalogFeedKind,
   CatalogYouTubeItem,
@@ -22,6 +23,7 @@ interface CatalogDiscoverViewProps {
   catalog: CatalogController;
   history: HistoryItem[];
   refreshingHistory: boolean;
+  connectivityReport?: CatalogConnectivityResponse | null;
   torrserverReady: boolean;
   hasSelectedDevice: boolean;
   playingEpisodeUrl?: string | null;
@@ -62,6 +64,7 @@ export function CatalogDiscoverView({
   catalog,
   history,
   refreshingHistory,
+  connectivityReport,
   torrserverReady,
   hasSelectedDevice,
   playingEpisodeUrl,
@@ -129,6 +132,7 @@ export function CatalogDiscoverView({
         error={catalog.searchError}
         youtubeHasMore={catalog.youtubeHasMore}
         youtubeLoadingMore={catalog.youtubeLoadingMore}
+        connectivityReport={connectivityReport}
         torrserverReady={torrserverReady}
         castingTargetKey={castingTargetKey}
         onSelectTab={onSelectSearchTab}
@@ -139,7 +143,6 @@ export function CatalogDiscoverView({
         onCastYouTube={onCastYouTube}
         onOpenYouTubeOptions={onOpenYouTubeOptions}
         onLoadMoreYouTube={() => void catalog.loadMoreYouTube()}
-        onOpenSettings={onOpenSettings}
       />
     );
   }

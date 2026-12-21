@@ -9,6 +9,8 @@ import { useRemoteCatalog } from "@/modules/catalog/useRemoteCatalog";
 import type { ResumeOnlineHistoryPayload } from "@/modules/components/HistoryList";
 import { buildHistoryOnlineCard } from "@/modules/components/historyHelpers";
 import { RemoteToast } from "@/modules/components/RemoteToast";
+import { SourceConnectivityBanner } from "@/modules/connectivity/SourceConnectivityBanner";
+import { useSourceConnectivity } from "@/modules/connectivity/useSourceConnectivity";
 import { RemoteDialogsHost } from "@/modules/dialogs/RemoteDialogsHost";
 import { remoteApi } from "@/modules/hooks/client";
 import { useRemoteGateway } from "@/modules/hooks/useRemoteGateway";
@@ -40,6 +42,7 @@ export function RemoteApp() {
   const powerStateHandlerRef = useRef<(next: PowerStatus) => void>(() => {});
   const handleWsPowerState = useCallback((next: PowerStatus) => powerStateHandlerRef.current(next), []);
   const gateway = useRemoteGateway(showToast, handleWsPowerState);
+  const connectivity = useSourceConnectivity();
   const power = useHostPower(gateway.wsConnected, showToast);
   useEffect(() => { powerStateHandlerRef.current = power.applyPowerStatus; }, [power.applyPowerStatus]);
 
@@ -213,7 +216,8 @@ export function RemoteApp() {
   const handleSettingsSaved = useCallback(() => {
     void gateway.refreshStatus();
     catalog.refreshAfterConfigSave();
-  }, [gateway, catalog]);
+    void connectivity.recheck();
+  }, [gateway, catalog, connectivity]);
   const openDevices = useCallback(() => setDevicesOpen(true), []);
   const openSettings = useCallback(() => setSettingsOpen(true), []);
   const openRemoteMini = useCallback(() => setRemoteOverlayOpen(true), []);
@@ -300,6 +304,10 @@ export function RemoteApp() {
             onDismissUpdate={pwa.dismissUpdate}
             onRetryConnection={handleRetryConnection}
           />
+          <SourceConnectivityBanner
+            unreachable={connectivity.unreachable} checking={connectivity.checking} dismissed={connectivity.dismissed}
+            onRecheck={() => void connectivity.recheck()} onOpenSettings={openSettings} onDismiss={connectivity.dismiss}
+          />
           <PowerCountdownBanner
             pending={power.pending} remainingSeconds={power.remainingSeconds}
             executedNotice={power.executedNotice} busy={power.busy}
@@ -312,7 +320,7 @@ export function RemoteApp() {
             canGoBack={router.canGoBack}
             backLabel={router.backLabel}
             showDetailHomeShortcut={showDetailHomeShortcut}
-            catalog={catalog}
+            catalog={catalog} connectivityReport={connectivity.report}
             gateway={gateway}
             inlineCast={inlineCast}
             torrGate={torrGate}
@@ -380,6 +388,7 @@ export function RemoteApp() {
         onSettingsOpenChange={setSettingsOpen}
         onCastSuccess={handleCastSuccess}
         onSettingsSaved={handleSettingsSaved}
+        connectivity={connectivity}
         onToast={showToast}
       />
       <RemoteToast toast={toast} raised={showDock && (viewport.isDesktop || !remoteOverlayOpen)} />
