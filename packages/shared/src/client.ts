@@ -1,6 +1,7 @@
 import type { TestCastMode } from "./constants";
 import type { LocalCast, LocalPage, LocalQuery } from "./local/media";
 import type {
+  CatalogConnectivityResponse,
   CatalogDetailResponse,
   CatalogFeedKind,
   CatalogFeedResponse,
@@ -349,6 +350,7 @@ export class GatewayClient {
     return this.request<{ ok: boolean }>(`/api/history/${encodeURIComponent(id)}`, { method: "DELETE" });
   }
 
+  checkCatalogConnectivity() { return this.request<CatalogConnectivityResponse>("/api/catalog/connectivity"); }
   getCatalogFeed(feed: CatalogFeedKind = "douban_top250", page = 1, refresh = false) {
     const qs = new URLSearchParams({ feed, page: String(page), ...(refresh ? { refresh: "true" } : {}) });
     return this.request<CatalogFeedResponse>(`/api/catalog/feed?${qs.toString()}`);

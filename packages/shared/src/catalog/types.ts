@@ -186,3 +186,23 @@ export interface TorrServerStatus {
   progress_pct: number;
   error: string | null;
 }
+
+export type CatalogConnectivitySourceId = "4kvm" | "cilixiong" | "youtube";
+
+export interface CatalogSiteConnectivityStatus {
+  id: CatalogConnectivitySourceId;
+  label: string;
+  url: string;
+  ok: boolean;
+  status_code: number | null;
+  latency_ms: number | null;
+  route: "direct" | "proxy";
+  error: string | null;
+}
+
+export interface CatalogConnectivityResponse {
+  checked_at: number;
+  system_proxy: string | null;
+  all_ok: boolean;
+  sources: CatalogSiteConnectivityStatus[];
+}
