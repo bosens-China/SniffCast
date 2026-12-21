@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -10,8 +11,10 @@ from fastapi.responses import Response, StreamingResponse
 from backend.core.http import dlna_headers
 from backend.magnet.engine import MagnetEngine, get_magnet_engine
 from backend.magnet.installer import torrserver_installer
+from backend.magnet.metadata.uri import extract_info_hash
 from backend.magnet.models import CastMagnetRequest, InspectMagnetRequest
 
+logger = logging.getLogger("sniffcast.magnet")
 router = APIRouter()
 
 
@@ -56,6 +59,13 @@ async def api_torrserver_install(
     return await torrserver_installer.start_install(engine)
 
 
+def _safe_magnet_hash(magnet_uri: str) -> str:
+    try:
+        return extract_info_hash(magnet_uri)[:12]
+    except ValueError:
+        return "invalid"
+
+
 @router.post("/api/magnet/inspect")
 async def api_inspect_magnet(
     req: InspectMagnetRequest,
@@ -66,8 +76,10 @@ async def api_inspect_magnet(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except TimeoutError as exc:
+        logger.warning("Magnet inspect timeout | hash=%s | %s", _safe_magnet_hash(req.magnet_uri), exc)
         raise HTTPException(status_code=504, detail=str(exc)) from exc
     except Exception as exc:
+        logger.warning("Magnet inspect failed | hash=%s | %s", _safe_magnet_hash(req.magnet_uri), exc)
         raise HTTPException(status_code=500, detail=f"解析磁力链接失败: {exc}") from exc
 
 
@@ -89,8 +101,20 @@ async def api_cast_magnet(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except TimeoutError as exc:
+        logger.warning(
+            "Magnet cast timeout | hash=%s title=%r | %s",
+            _safe_magnet_hash(req.magnet_uri),
+            req.title,
+            exc,
+        )
         raise HTTPException(status_code=504, detail=str(exc)) from exc
     except Exception as exc:
+        logger.warning(
+            "Magnet cast failed | hash=%s title=%r | %s",
+            _safe_magnet_hash(req.magnet_uri),
+            req.title,
+            exc,
+        )
         raise HTTPException(status_code=500, detail=f"磁力投屏失败: {exc}") from exc
 
 
