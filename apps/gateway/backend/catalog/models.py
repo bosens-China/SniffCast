@@ -376,3 +376,21 @@ class CatalogDetailResponse(BaseModel):
     magnet_links: list[CatalogMagnetItem] = Field(default_factory=list)
     errors: dict[str, str] = Field(default_factory=dict)
     torrserver_available: bool = False
+
+
+class CatalogSiteConnectivityStatus(BaseModel):
+    id: Literal["4kvm", "cilixiong", "youtube"]
+    label: str
+    url: str
+    ok: bool
+    status_code: int | None = None
+    latency_ms: float | None = None
+    route: Literal["direct", "proxy"] = "direct"
+    error: str | None = None
+
+
+class CatalogConnectivityResponse(BaseModel):
+    checked_at: float
+    system_proxy: str | None = None
+    all_ok: bool
+    sources: list[CatalogSiteConnectivityStatus] = Field(default_factory=list)

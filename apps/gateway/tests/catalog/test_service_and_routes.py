@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from backend.catalog.models import CatalogCard, CatalogMagnetItem
 from backend.catalog.providers.cilixiong import CilixiongDetailMetadata
-from backend.catalog.providers.http import fetch_html, fetch_image_bytes
+from backend.catalog.providers.http import fetch_html, fetch_image_bytes, probe_site_reachability
 from backend.catalog.service import CatalogService
 from backend.main import app
 from backend.network.cache import RouteDecision
@@ -287,6 +287,34 @@ class CatalogServiceTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(SsrfBlockedError):
                 await fetch_html("https://evil.example.com/a")
 
+    async def test_probe_site_reachability_skips_redundant_retry_without_proxy(self) -> None:
+        no_proxy = RouteDecision(use_proxy=False, proxy_url=None, route="direct", reason="no_system_proxy")
+        import httpx
+
+        class _FailClient:
+            def __init__(self, **_kwargs: object) -> None:
+                pass
+
+            async def __aenter__(self) -> _FailClient:
+                return self
+
+            async def __aexit__(self, *_args: object) -> None:
+                return None
+
+            def stream(self, *_args: object, **_kwargs: object) -> None:
+                raise httpx.ConnectTimeout("timed out")
+
+        with (
+            patch("backend.catalog.providers.http.validate_public_http_url_async", new=AsyncMock(side_effect=lambda u: u)),
+            patch("backend.catalog.providers.http.select_http_route", new=AsyncMock(return_value=no_proxy)),
+            patch("backend.catalog.providers.http.httpx.AsyncClient", _FailClient),
+            patch("backend.catalog.providers.http.invalidate_http_route", return_value=1) as mock_inv,
+        ):
+            res = await probe_site_reachability("https://www.4kvm.net", timeout_sec=1.0)
+            self.assertFalse(res["ok"])
+            self.assertEqual(res["error"], "连接超时")
+            mock_inv.assert_not_called()
+
 
 class CatalogRoutesTests(unittest.TestCase):
     def test_routes_validation_config_and_poster_proxy(self) -> None:
@@ -320,6 +348,25 @@ class CatalogRoutesTests(unittest.TestCase):
                 self.assertIn("max-age=86400", r_img.headers["cache-control"])
                 self.assertEqual(r_img.headers["x-content-type-options"], "nosniff")
                 self.assertIn("sandbox", r_img.headers["content-security-policy"])
+
+            with patch(
+                "backend.catalog.routes.probe_site_reachability",
+                new=AsyncMock(
+                    side_effect=[
+                        {"ok": False, "status_code": None, "latency_ms": None, "route": "direct", "error": "连接超时"},
+                        {"ok": True, "status_code": 200, "latency_ms": 120.5, "route": "direct", "error": None},
+                        {"ok": False, "status_code": 403, "latency_ms": 80.0, "route": "proxy", "error": "访问被拒绝 (HTTP 403)"},
+                    ]
+                ),
+            ):
+                r_conn = client.get("/api/catalog/connectivity")
+                self.assertEqual(r_conn.status_code, 200)
+                payload = r_conn.json()
+                self.assertFalse(payload["all_ok"])
+                self.assertEqual([s["id"] for s in payload["sources"]], ["4kvm", "cilixiong", "youtube"])
+                self.assertEqual(payload["sources"][0]["error"], "连接超时")
+                self.assertTrue(payload["sources"][1]["ok"])
+                self.assertEqual(payload["sources"][2]["status_code"], 403)
 
 
 if __name__ == "__main__":

@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import logging
+import time
 from typing import Any
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 
 import httpx
 
@@ -228,3 +229,111 @@ async def fetch_image_bytes(
             raise
 
     raise RuntimeError("海报加载失败")
+
+
+def _describe_probe_error(exc: Exception) -> str:
+    if isinstance(exc, httpx.TimeoutException):
+        return "连接超时"
+    if isinstance(exc, (httpx.ConnectError, httpx.NetworkError)):
+        return "无法连接"
+    if isinstance(exc, httpx.RemoteProtocolError):
+        return "连接被重置"
+    return "连接失败"
+
+
+def _describe_probe_status(status_code: int) -> str:
+    if status_code == 403:
+        return "访问被拒绝 (HTTP 403)"
+    if status_code in (502, 503, 504):
+        return f"服务异常 (HTTP {status_code})"
+    return f"HTTP {status_code}"
+
+
+async def probe_site_reachability(
+    url: str,
+    *,
+    prefer_direct: bool = True,
+    timeout_sec: float = 4.0,
+) -> dict[str, Any]:
+    """Lightweight SSRF-safe reachability probe using SniffCast's active HTTP route."""
+    try:
+        clean_url = await validate_public_http_url_async(url)
+    except Exception:
+        return {"ok": False, "status_code": None, "latency_ms": None, "route": "direct", "error": "域名地址无效或不可用"}
+
+    req_headers: dict[str, str] = {
+        "User-Agent": BROWSER_USER_AGENT,
+        "Accept": "text/html,application/xhtml+xml,*/*;q=0.8",
+        "Accept-Encoding": "identity",
+    }
+    if "generate_204" not in urlparse(clean_url).path.lower():
+        req_headers["Range"] = "bytes=0-0"
+
+    timeout = httpx.Timeout(connect=timeout_sec, read=timeout_sec, write=timeout_sec, pool=timeout_sec)
+    last_result: dict[str, Any] = {"ok": False, "status_code": None, "latency_ms": None, "route": "direct", "error": "连接失败"}
+
+    for attempt in range(2):
+        decision = await select_http_route(
+            clean_url,
+            headers=req_headers,
+            prefer_direct=prefer_direct,
+            probe_timeout=min(2.5, timeout_sec),
+            follow_redirects=False,
+        )
+        t0 = time.monotonic()
+        try:
+            async with httpx.AsyncClient(
+                follow_redirects=False,
+                trust_env=False,
+                proxy=decision.proxy_url,
+                timeout=timeout,
+            ) as client:
+                async with client.stream("GET", clean_url, headers=req_headers) as resp:
+                    elapsed_ms = round((time.monotonic() - t0) * 1000.0, 1)
+                    if 200 <= resp.status_code < 400:
+                        return {
+                            "ok": True,
+                            "status_code": resp.status_code,
+                            "latency_ms": elapsed_ms,
+                            "route": decision.route,
+                            "error": None,
+                        }
+                    last_result = {
+                        "ok": False,
+                        "status_code": resp.status_code,
+                        "latency_ms": elapsed_ms,
+                        "route": decision.route,
+                        "error": _describe_probe_status(resp.status_code),
+                    }
+                    if (
+                        attempt == 0
+                        and resp.status_code in _RETRY_STATUS_CODES
+                        and decision.reason not in ("no_system_proxy", "system_proxy_unreachable")
+                        and invalidate_http_route(clean_url, prefer_direct=prefer_direct) > 0
+                    ):
+                        continue
+                    return last_result
+        except httpx.HTTPError as exc:
+            last_result = {
+                "ok": False,
+                "status_code": None,
+                "latency_ms": None,
+                "route": decision.route,
+                "error": _describe_probe_error(exc),
+            }
+            if (
+                attempt == 0
+                and decision.reason not in ("no_system_proxy", "system_proxy_unreachable")
+                and invalidate_http_route(clean_url, prefer_direct=prefer_direct) > 0
+            ):
+                continue
+            return last_result
+        except Exception:
+            return {
+                "ok": False,
+                "status_code": None,
+                "latency_ms": None,
+                "route": decision.route,
+                "error": "连接失败",
+            }
+    return last_result

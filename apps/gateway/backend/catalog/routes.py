@@ -2,25 +2,75 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
+import time
+from typing import Literal
+
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import Response
 
 from backend.catalog.autonext import CatalogPlaybackContextRequest, auto_next_manager
 from backend.catalog.models import (
+    CatalogConnectivityResponse,
     CatalogDetailResponse,
     CatalogFeedKind,
     CatalogFeedResponse,
     CatalogSearchHistoryResponse,
     CatalogSearchResponse,
+    CatalogSiteConnectivityStatus,
     CatalogWatchedProgress,
     CatalogWatchedRequest,
     CatalogYouTubePageResponse,
 )
+from backend.catalog.providers.http import probe_site_reachability
 from backend.catalog.service import catalog_service
 from backend.dlna.controller import dlna_controller
+from backend.network.system_proxy import discover_system_proxy
 from backend.sniff.models import SsrfBlockedError
+from backend.youtube.models import YOUTUBE_ROUTE_PROBE_URL
 
+logger = logging.getLogger("sniffcast.catalog")
 router = APIRouter(prefix="/api/catalog", tags=["catalog"])
+
+
+@router.get("/connectivity", response_model=CatalogConnectivityResponse)
+async def check_catalog_connectivity() -> CatalogConnectivityResponse:
+    url_4kvm, url_cilixiong = catalog_service._site_urls()
+    targets: list[tuple[Literal["4kvm", "cilixiong", "youtube"], str, str, str, bool]] = [
+        ("4kvm", "4k影视", url_4kvm, url_4kvm, True),
+        ("cilixiong", "磁力熊", url_cilixiong, url_cilixiong, True),
+        ("youtube", "YouTube", "https://www.youtube.com", YOUTUBE_ROUTE_PROBE_URL, False),
+    ]
+    results = await asyncio.gather(
+        *(probe_site_reachability(probe_url, prefer_direct=prefer_direct) for _, _, _, probe_url, prefer_direct in targets)
+    )
+    sources = [
+        CatalogSiteConnectivityStatus(
+            id=site_id,
+            label=label,
+            url=display_url,
+            ok=bool(res["ok"]),
+            status_code=res["status_code"],
+            latency_ms=res["latency_ms"],
+            route=res["route"],
+            error=res["error"],
+        )
+        for (site_id, label, display_url, _, _), res in zip(targets, results, strict=True)
+    ]
+    all_ok = all(item.ok for item in sources)
+    if not all_ok:
+        summary = ", ".join(
+            f"{item.id}={'OK' if item.ok else f'FAIL({item.error or item.status_code})'}"
+            for item in sources
+        )
+        logger.info("Catalog connectivity check: %s", summary)
+    return CatalogConnectivityResponse(
+        checked_at=round(time.time(), 3),
+        system_proxy=discover_system_proxy(),
+        all_ok=all_ok,
+        sources=sources,
+    )
 
 
 @router.get("/feed", response_model=CatalogFeedResponse)
