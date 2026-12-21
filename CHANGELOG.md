@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.1.6](https://github.com/bosens-China/SniffCast/compare/v0.1.5...v0.1.6) (2026-12-21)
+
+
+### 新功能
+
+* **gateway:** 新增片源域名连通性并发探测接口与单元测试 ([1b4cc66](https://github.com/bosens-China/SniffCast/commit/1b4cc66b77f260a3ed3d3b7e3bb2163f61c41659))
+* **remote:** 打开 H5 自动检测片源域名连通性并弱化不可达搜索源 ([d32ec39](https://github.com/bosens-China/SniffCast/commit/d32ec39e40662e468e935a4375a67c98d79a4239))
+* **shared:** 新增片源域名连通性检测类型与客户端接口 ([2fe445d](https://github.com/bosens-China/SniffCast/commit/2fe445de2efd7cf73fc17a28d623b9cf10eb7504))
+
+
+### 问题修复
+
+* **gateway:** 为磁力解析与投屏超时及异常补充告警日志 ([3a7bf2d](https://github.com/bosens-China/SniffCast/commit/3a7bf2d2090e8b4711d420223afaf890ad0a3beb))
+
 ## [0.1.5](https://github.com/bosens-China/SniffCast/compare/v0.1.4...v0.1.5) (2026-12-20)
 
 
