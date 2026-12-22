@@ -13,17 +13,18 @@ from backend.catalog.cache import (
 from backend.catalog.models import (
     DEFAULT_4KVM_URL, DEFAULT_CILIXIONG_URL, CatalogCard, CatalogDetailResponse,
     CatalogEpisodeItem, CatalogFeedKind, CatalogFeedResponse, CatalogMagnetItem,
-    CatalogMediaKind, CatalogSearchHistoryResponse, CatalogSearchResponse,
+    CatalogMediaKind, CatalogResolveMode, CatalogSearchHistoryResponse, CatalogSearchResponse,
     CatalogWatchedProgress, CatalogYouTubeItem, CatalogYouTubePageResponse,
     build_cached_feed_response, build_series_key, build_youtube_page_response,
     infer_detail_media_kind, normalize_site_url, pick_best_synopsis, rank_catalog_matches,
     resolve_catalog_source_origin, strip_season_suffix, title_match_score,
     validate_watched_episode_url,
 )
+from backend.catalog.providers import fetch_catalog_feed_raw
 from backend.catalog.providers.cilixiong import (
-    CilixiongDetailMetadata, fetch_cilixiong_detail, fetch_cilixiong_top250, search_cilixiong,
+    CilixiongDetailMetadata, fetch_cilixiong_detail, search_cilixiong,
 )
-from backend.catalog.providers.fourkvm import fetch_4kvm_detail, fetch_4kvm_hot, search_4kvm
+from backend.catalog.providers.fourkvm import fetch_4kvm_detail, search_4kvm
 from backend.catalog.providers.http import fetch_image_bytes
 from backend.catalog.providers.youtube import (
     YOUTUBE_DEFAULT_PAGE_SIZE, YOUTUBE_MAX_RESULTS, search_youtube,
@@ -111,27 +112,20 @@ class CatalogService:
     ) -> CatalogFeedResponse:
         safe_page = max(1, min(30, int(page)))
         url_4kvm, url_cilixiong = self._site_urls()
-        site_origin = url_cilixiong if feed == "douban_top250" else url_4kvm
+        is_cili_feed = feed in ("douban_top250", "imdb_top250", "monthly_hot")
+        site_origin = url_cilixiong if is_cili_feed else url_4kvm
         cache_key = f"{feed}:p50:{safe_page}:{site_origin}"
         torr_ready = await self._torrserver_ready()
-
-        if not refresh:
-            cached = self._feed_cache.get(cache_key)
-            if cached is not None:
-                return build_cached_feed_response(feed, safe_page, cached, torr_ready)
-
+        if not refresh and (cached := self._feed_cache.get(cache_key)) is not None:
+            return build_cached_feed_response(feed, safe_page, cached, torr_ready)
         try:
-            if feed == "douban_top250":
-                items, has_more, total_pages, partial = await fetch_cilixiong_top250(url_cilixiong, page=safe_page)
-            else:
-                items = await fetch_4kvm_hot(url_4kvm, limit=50)
-                has_more, total_pages, partial = False, 1, False
+            items, has_more, total_pages, partial = await fetch_catalog_feed_raw(feed, safe_page, url_4kvm, url_cilixiong)
         except Exception as exc:
             logger.warning("Catalog feed %s (page=%d) failed: %s", feed, safe_page, exc)
             stale = self._feed_cache.get(cache_key, allow_stale=True)
             if stale is not None:
                 return build_cached_feed_response(feed, safe_page, stale, torr_ready, error=f"刷新失败，已展示缓存列表：{exc}")
-            site_name = "磁力熊" if feed == "douban_top250" else "4k影视"
+            site_name = "磁力熊" if is_cili_feed else "4k影视"
             return CatalogFeedResponse(
                 feed=feed, page=safe_page, torrserver_available=torr_ready,
                 error=f"{site_name}暂时无法访问，可在设置中检查或更换站点地址",
@@ -249,22 +243,20 @@ class CatalogService:
     async def resolve_item(
         self, *, title: str, source: str = "", detail_url: str = "",
         year: str = "", rating: str = "", poster_url: str = "",
+        mode: CatalogResolveMode = "aggregate",
     ) -> CatalogDetailResponse:
         clean_title, clean_url = (title or "").strip(), (detail_url or "").strip()
         url_4kvm, url_cilixiong = self._site_urls()
         if clean_url:
             clean_url = await validate_public_http_url_async(clean_url)
         resolved_source = resolve_catalog_source_origin(clean_title, clean_url, source, url_4kvm, url_cilixiong)
-
         safe_poster = (poster_url or "").strip()
         if safe_poster and not safe_poster.startswith("/api/catalog/poster?"):
             safe_poster = ""
-
         torr_ready = await self._torrserver_ready()
-        cache_key = f"{clean_title.lower()}|{resolved_source}|{clean_url}|{url_4kvm}|{url_cilixiong}"
+        cache_key = f"{mode}|{clean_title.lower()}|{resolved_source}|{clean_url}|{url_4kvm}|{url_cilixiong}"
         if (cached := self._detail_cache.get(cache_key)) is not None:
             return self._with_live_state(cached, torr_ready)
-
         errors: dict[str, str] = {}
         online_items: list[CatalogCard] = []
         magnet_links: list[CatalogMagnetItem] = []
@@ -273,37 +265,39 @@ class CatalogService:
         episodes: list[CatalogEpisodeItem] = []
         seasons: list[int] = []
         matched_kind: CatalogMediaKind = "unknown"
-
+        source_only = mode == "source_only"
         if resolved_source == "4kvm" and clean_url:
             primary_4kvm_url = clean_url
-            online_items.append(CatalogCard(
-                id=f"4kvm:direct:{clean_title}", source="4kvm", title=clean_title or "4k影视在线播放",
-                year=year, rating=rating, poster_url=safe_poster, detail_url=clean_url,
-            ))
-            (kvm_synopsis, episodes, seasons, kvm_detail_ok), (magnet_links, best_cili, cili_meta) = (
-                await asyncio.gather(
-                    self._fetch_4kvm_detail_safe(clean_url, url_4kvm),
-                    self._resolve_cilixiong_by_title(clean_title, year, url_cilixiong, errors),
+            online_items.append(CatalogCard(id=f"4kvm:direct:{clean_title}", source="4kvm", title=clean_title or "4k影视在线播放", year=year, rating=rating, poster_url=safe_poster, detail_url=clean_url))
+            if source_only:
+                kvm_synopsis, episodes, seasons, kvm_detail_ok = await self._fetch_4kvm_detail_safe(clean_url, url_4kvm)
+            else:
+                (kvm_synopsis, episodes, seasons, kvm_detail_ok), (magnet_links, best_cili, cili_meta) = await asyncio.gather(
+                    self._fetch_4kvm_detail_safe(clean_url, url_4kvm), self._resolve_cilixiong_by_title(clean_title, year, url_cilixiong, errors),
                 )
-            )
-            if best_cili:
-                rating, year = rating or best_cili.rating, year or best_cili.year
+                if best_cili:
+                    rating, year = rating or best_cili.rating, year or best_cili.year
         elif resolved_source == "cilixiong" and clean_url:
-            res_cili, res_kvm = await asyncio.gather(
-                fetch_cilixiong_detail(clean_url, url_cilixiong),
-                search_4kvm(url_4kvm, clean_title) if clean_title else asyncio.sleep(0, result=[]),
-                return_exceptions=True,
-            )
-            if isinstance(res_cili, BaseException):
-                logger.warning("Cilixiong detail fetch failed (%s): %s", clean_url, res_cili)
-                errors["cilixiong"] = "获取磁力熊磁力链接失败"
+            if source_only:
+                try:
+                    magnet_links, cili_meta = await fetch_cilixiong_detail(clean_url, url_cilixiong)
+                except Exception as exc:
+                    logger.warning("Cilixiong detail fetch failed (%s): %s", clean_url, exc)
+                    errors["cilixiong"] = "获取磁力熊磁力链接失败"
             else:
-                magnet_links, cili_meta = res_cili
-            if isinstance(res_kvm, BaseException):
-                logger.warning("4kvm lookup failed for %r: %s", clean_title, res_kvm)
-                errors["4kvm"] = "匹配 4k影视在线片源失败"
-            else:
-                online_items = rank_catalog_matches(clean_title, year, res_kvm, limit=6)
+                res_cili, res_kvm = await asyncio.gather(
+                    fetch_cilixiong_detail(clean_url, url_cilixiong), search_4kvm(url_4kvm, clean_title) if clean_title else asyncio.sleep(0, result=[]), return_exceptions=True,
+                )
+                if isinstance(res_cili, BaseException):
+                    logger.warning("Cilixiong detail fetch failed (%s): %s", clean_url, res_cili)
+                    errors["cilixiong"] = "获取磁力熊磁力链接失败"
+                else:
+                    magnet_links, cili_meta = res_cili
+                if isinstance(res_kvm, BaseException):
+                    logger.warning("4kvm lookup failed for %r: %s", clean_title, res_kvm)
+                    errors["4kvm"] = "匹配 4k影视在线片源失败"
+                else:
+                    online_items = rank_catalog_matches(clean_title, year, res_kvm, limit=6)
         else:
             res_kvm_cards, cili_res = await asyncio.gather(
                 search_4kvm(url_4kvm, clean_title),

@@ -27,7 +27,8 @@ _BG_IMG_RE = re.compile(r"background-image\s*:\s*url\(\s*['\"]?([^'\")]+)['\"]?\
 _TITLE_H2_RE = re.compile(r"<h2\b[^>]*>(.*?)</h2>", re.S | re.I)
 _RANK_RE = re.compile(r'<span\b[^>]*class=["\'][^"\']*\brank\b[^"\']*["\'][^>]*>(.*?)</span>', re.S | re.I)
 _YEAR_LI_RE = re.compile(r"<li\b[^>]*>\s*((?:19|20)\d{2})\s*</li>", re.S | re.I)
-_TOP250_PAGE_RE = re.compile(r"/top250/index_(\d+)\.html", re.I)
+_TOP250_PAGE_RE = re.compile(r"/(?:top250|s/imdbtop250)/index_(\d+)\.html", re.I)
+_MONTHLY_LINK_RE = re.compile(r'<a\b[^>]*href=["\'](/(movie|drama)/(\d+)\.html)["\'][^>]*>(.*?)</a>', re.S | re.I)
 _MAGNET_ANCHOR_RE = re.compile(
     r'<a\b[^>]*href=["\'](magnet:\?[^"\']+)["\'][^>]*>(.*?)</a>',
     re.S | re.I,
@@ -182,57 +183,88 @@ def parse_cilixiong_detail_magnets_html(page_html: str) -> list[CatalogMagnetIte
     return items
 
 
-def _top250_path(upstream_page: int) -> str:
-    return "/top250/" if upstream_page == 1 else f"/top250/index_{upstream_page}.html"
+def _paged_list_path(prefix: str, upstream_page: int) -> str:
+    return f"{prefix}" if upstream_page == 1 else f"{prefix}index_{upstream_page}.html"
+
+
+async def _fetch_ranked_list(
+    base_url: str, *, prefix: str, page: int = 1, page_size: int = DEFAULT_TOP250_PAGE_SIZE, max_upstream: int = 30, label: str = "top250"
+) -> tuple[list[CatalogCard], bool, int, bool]:
+    safe_page, safe_size = max(1, int(page)), max(1, int(page_size))
+    first_upstream = (safe_page - 1) * 2 + 1
+    if first_upstream > max_upstream:
+        return [], False, max(1, math.ceil(max_upstream / 2)), False
+    second_upstream = first_upstream + 1
+    headers = {"Referer": f"{base_url}/"}
+    first_html = await fetch_html(f"{base_url}{_paged_list_path(prefix, first_upstream)}", headers=headers)
+    cards, max_page = parse_cilixiong_cards_html(first_html, base_url, limit=safe_size)
+    capped_max = min(max_upstream, max_page)
+    partial = False
+    if len(cards) < safe_size and second_upstream <= capped_max:
+        try:
+            second_html = await fetch_html(f"{base_url}{_paged_list_path(prefix, second_upstream)}", headers=headers)
+        except Exception as exc:
+            partial = True
+            logger.warning("Cilixiong %s secondary upstream page %d failed, returning partial page: %s", label, second_upstream, exc)
+        else:
+            more_cards, max_page_2 = parse_cilixiong_cards_html(second_html, base_url, limit=safe_size)
+            capped_max = min(max_upstream, max(capped_max, max_page_2))
+            seen_ids = {card.id for card in cards}
+            for card in more_cards:
+                if card.id not in seen_ids:
+                    seen_ids.add(card.id)
+                    cards.append(card)
+                    if len(cards) >= safe_size:
+                        break
+    logical_total = max(1, math.ceil(capped_max / 2))
+    total_pages = max(safe_page, logical_total) if cards else logical_total
+    return cards, (safe_page < total_pages and len(cards) > 0), total_pages, partial
 
 
 async def fetch_cilixiong_top250(
     base_url: str, *, page: int = 1, page_size: int = DEFAULT_TOP250_PAGE_SIZE
 ) -> tuple[list[CatalogCard], bool, int, bool]:
-    safe_page = max(1, int(page))
-    safe_size = max(1, int(page_size))
-    first_upstream = (safe_page - 1) * 2 + 1
-    if first_upstream > 30:
-        return [], False, 15, False
-    second_upstream = first_upstream + 1
+    return await _fetch_ranked_list(base_url, prefix="/top250/", page=page, page_size=page_size, max_upstream=30, label="top250")
 
-    first_html = await fetch_html(
-        f"{base_url}{_top250_path(first_upstream)}",
-        headers={"Referer": f"{base_url}/"},
-    )
-    cards, max_page = parse_cilixiong_cards_html(first_html, base_url, limit=safe_size)
-    capped_upstream_max = min(30, max_page)
-    partial = False
 
-    if len(cards) < safe_size and second_upstream <= capped_upstream_max:
-        try:
-            second_html = await fetch_html(
-                f"{base_url}{_top250_path(second_upstream)}",
-                headers={"Referer": f"{base_url}/"},
-            )
-        except Exception as exc:
-            partial = True
-            logger.warning(
-                "Cilixiong top250 secondary upstream page %d failed, returning partial page: %s",
-                second_upstream,
-                exc,
-            )
+async def fetch_cilixiong_imdb_top250(
+    base_url: str, *, page: int = 1, page_size: int = DEFAULT_TOP250_PAGE_SIZE
+) -> tuple[list[CatalogCard], bool, int, bool]:
+    return await _fetch_ranked_list(base_url, prefix="/s/imdbtop250/", page=page, page_size=page_size, max_upstream=20, label="imdbtop250")
+
+
+def parse_cilixiong_monthly_hot_html(page_html: str, base_url: str, *, limit: int = 24) -> list[CatalogCard]:
+    """Extract Cilixiong's homepage '月度排行榜' entries enriched with posters from the preceding grid."""
+    idx_m = page_html.find("月度排行榜")
+    if idx_m < 0:
+        return []
+    idx_end = page_html.find("高分榜单", idx_m)
+    rank_snip = page_html[idx_m:idx_end] if idx_end > idx_m else page_html[idx_m : idx_m + 6000]
+    pool_cards, _ = parse_cilixiong_cards_html(page_html[:idx_m], base_url, limit=120)
+    by_id = {card.id: card for card in pool_cards}
+    cards: list[CatalogCard] = []
+    seen: set[str] = set()
+    for match in _MONTHLY_LINK_RE.finditer(rank_snip):
+        rel_href, kind_raw, item_num, raw_title = match.group(1), match.group(2).lower(), match.group(3), match.group(4)
+        cid = f"cilixiong:{kind_raw}:{item_num}"
+        if cid in seen:
+            continue
+        title = _clean_text(raw_title)
+        if not title:
+            continue
+        seen.add(cid)
+        matched = by_id.get(cid)
+        if matched is not None:
+            cards.append(matched)
         else:
-            more_cards, max_page_2 = parse_cilixiong_cards_html(second_html, base_url, limit=safe_size)
-            capped_upstream_max = min(30, max(capped_upstream_max, max_page_2))
-            seen_ids = {card.id for card in cards}
-            for card in more_cards:
-                if card.id in seen_ids:
-                    continue
-                seen_ids.add(card.id)
-                cards.append(card)
-                if len(cards) >= safe_size:
-                    break
+            kind: CatalogMediaKind = "drama" if kind_raw == "drama" else "movie"
+            cards.append(CatalogCard(id=cid, source="cilixiong", title=title, detail_url=urljoin(f"{base_url}/", rel_href), media_kind=kind))
+        if len(cards) >= limit:
+            break
+    return cards
 
-    logical_total = max(1, math.ceil(capped_upstream_max / 2))
-    total_pages = max(safe_page, logical_total) if cards else logical_total
-    has_more = safe_page < total_pages and len(cards) > 0
-    return cards, has_more, total_pages, partial
+async def fetch_cilixiong_monthly_hot(base_url: str, *, limit: int = 24) -> list[CatalogCard]:
+    return parse_cilixiong_monthly_hot_html(await fetch_html(f"{base_url}/", headers={"Referer": f"{base_url}/"}), base_url, limit=limit)
 
 
 async def search_cilixiong(base_url: str, query: str, *, limit: int = 20) -> list[CatalogCard]:
@@ -355,13 +387,9 @@ def parse_cilixiong_detail_html(page_html: str) -> tuple[list[CatalogMagnetItem]
     )
 
 
-async def fetch_cilixiong_detail(
-    detail_url: str, base_url: str
-) -> tuple[list[CatalogMagnetItem], CilixiongDetailMetadata]:
-    page_html = await fetch_html(detail_url, headers={"Referer": f"{base_url}/"})
-    return parse_cilixiong_detail_html(page_html)
+async def fetch_cilixiong_detail(detail_url: str, base_url: str) -> tuple[list[CatalogMagnetItem], CilixiongDetailMetadata]:
+    return parse_cilixiong_detail_html(await fetch_html(detail_url, headers={"Referer": f"{base_url}/"}))
 
 
 async def fetch_cilixiong_detail_magnets(detail_url: str, base_url: str) -> list[CatalogMagnetItem]:
-    page_html = await fetch_html(detail_url, headers={"Referer": f"{base_url}/"})
-    return parse_cilixiong_detail_magnets_html(page_html)
+    return parse_cilixiong_detail_magnets_html(await fetch_html(detail_url, headers={"Referer": f"{base_url}/"}))

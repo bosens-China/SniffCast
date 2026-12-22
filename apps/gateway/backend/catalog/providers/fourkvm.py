@@ -250,9 +250,28 @@ async def fetch_4kvm_detail(
     return parse_4kvm_detail_html(page_html, base_url)
 
 
+def parse_4kvm_section_html(
+    page_html: str, base_url: str, *, marker: str, limit: int = 50
+) -> list[CatalogCard]:
+    """Extract cards starting from a named section heading (skipping watch-history widgets)."""
+    idx = page_html.find(marker)
+    snippet = page_html[idx:] if idx >= 0 else page_html
+    return _parse_cards_from_html(snippet, base_url, limit=limit)
+
+
 async def fetch_4kvm_hot(base_url: str, *, limit: int = 50) -> list[CatalogCard]:
     page_html = await fetch_html(f"{base_url}/", headers={"Referer": f"{base_url}/"})
     return parse_4kvm_hot_html(page_html, base_url, limit=limit)
+
+
+async def fetch_4kvm_latest_movies(base_url: str, *, limit: int = 50) -> list[CatalogCard]:
+    page_html = await fetch_html(f"{base_url}/movie", headers={"Referer": f"{base_url}/"})
+    return parse_4kvm_section_html(page_html, base_url, marker="最新上架", limit=limit)
+
+
+async def fetch_4kvm_latest_tv(base_url: str, *, limit: int = 50) -> list[CatalogCard]:
+    page_html = await fetch_html(f"{base_url}/tv", headers={"Referer": f"{base_url}/"})
+    return parse_4kvm_section_html(page_html, base_url, marker="最近更新", limit=limit)
 
 
 async def search_4kvm(base_url: str, query: str, *, limit: int = 20) -> list[CatalogCard]:

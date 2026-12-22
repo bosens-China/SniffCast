@@ -11,7 +11,8 @@ from pydantic import BaseModel, Field
 DEFAULT_4KVM_URL = "https://www.4kvm.net"
 DEFAULT_CILIXIONG_URL = "https://www.cilixiong.org"
 
-CatalogFeedKind = Literal["douban_top250", "hot"]
+CatalogFeedKind = Literal["douban_top250", "imdb_top250", "monthly_hot", "hot", "latest_movies", "latest_tv"]
+CatalogResolveMode = Literal["aggregate", "source_only"]
 CatalogSourceKind = Literal["4kvm", "cilixiong"]
 CatalogMediaKind = Literal["movie", "drama", "unknown"]
 

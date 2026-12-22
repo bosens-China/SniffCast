@@ -16,6 +16,7 @@ from backend.catalog.models import (
     CatalogDetailResponse,
     CatalogFeedKind,
     CatalogFeedResponse,
+    CatalogResolveMode,
     CatalogSearchHistoryResponse,
     CatalogSearchResponse,
     CatalogSiteConnectivityStatus,
@@ -124,6 +125,7 @@ async def resolve_catalog_item(
     year: str = Query(default="", max_length=16),
     rating: str = Query(default="", max_length=16),
     poster_url: str = Query(default="", max_length=1200),
+    mode: CatalogResolveMode = Query(default="aggregate"),
 ) -> CatalogDetailResponse:
     if not title.strip() and not detail_url.strip():
         raise HTTPException(status_code=400, detail="请提供影片标题或详情链接")
@@ -137,6 +139,7 @@ async def resolve_catalog_item(
             year=year,
             rating=rating,
             poster_url=poster_url,
+            mode=mode,
         )
     except SsrfBlockedError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

@@ -1,4 +1,12 @@
-export type CatalogFeedKind = "douban_top250" | "hot";
+export type CatalogFeedKind =
+  | "douban_top250"
+  | "imdb_top250"
+  | "monthly_hot"
+  | "hot"
+  | "latest_movies"
+  | "latest_tv";
+
+export type CatalogResolveMode = "aggregate" | "source_only";
 
 export type CatalogSourceKind = "4kvm" | "cilixiong";
 
@@ -161,6 +169,7 @@ export interface CatalogResolveParams {
   year?: string;
   rating?: string;
   poster_url?: string;
+  mode?: CatalogResolveMode;
 }
 
 export type TorrServerInstallState =

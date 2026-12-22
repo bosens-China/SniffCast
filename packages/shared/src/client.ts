@@ -378,6 +378,7 @@ export class GatewayClient {
     if (params.year) qs.set("year", params.year);
     if (params.rating) qs.set("rating", params.rating);
     if (params.poster_url) qs.set("poster_url", params.poster_url);
+    if (params.mode) qs.set("mode", params.mode);
     return this.request<CatalogDetailResponse>(`/api/catalog/resolve?${qs.toString()}`);
   }
 

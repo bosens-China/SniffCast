@@ -13,11 +13,17 @@ from backend.catalog.models import (
 )
 from backend.catalog.providers.cilixiong import (
     DEFAULT_TOP250_PAGE_SIZE,
+    fetch_cilixiong_imdb_top250,
     fetch_cilixiong_top250,
     parse_cilixiong_cards_html,
     parse_cilixiong_detail_magnets_html,
+    parse_cilixiong_monthly_hot_html,
 )
-from backend.catalog.providers.fourkvm import parse_4kvm_hot_html, parse_4kvm_search_html
+from backend.catalog.providers.fourkvm import (
+    parse_4kvm_hot_html,
+    parse_4kvm_search_html,
+    parse_4kvm_section_html,
+)
 
 SAMPLE_4KVM_HOME = """
 <section>
@@ -240,6 +246,32 @@ class CilixiongTop250FetchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(total_pages, 15)
         self.assertFalse(partial)
         mock_fetch.assert_not_awaited()
+
+    async def test_imdb_top250_and_monthly_hot_and_4kvm_section_parsers(self) -> None:
+        imdb_html = _make_cilixiong_page(list(range(1, 17)), max_page=16).replace("/top250/", "/s/imdbtop250/")
+        with patch("backend.catalog.providers.cilixiong.fetch_html", new=AsyncMock(return_value=imdb_html)):
+            cards, has_more, total_pages, partial = await fetch_cilixiong_imdb_top250("https://www.cilixiong.org", page=1)
+        self.assertEqual(len(cards), 16)
+        self.assertEqual(total_pages, 8)
+        self.assertTrue(has_more)
+        self.assertFalse(partial)
+
+        home_html = (
+            '<a href="/drama/4775.html"><div style="background-image: url(\'https://i.example.com/4775.jpg\');"></div>'
+            '<h2>幻视任务</h2><span class="rank">8.8</span><li>2026</li></a>'
+            '<h3>月度排行榜</h3><a href="/drama/4775.html">幻视任务</a><a href="/movie/9999.html">新片A</a>'
+            '<h3>高分榜单</h3><a href="/movie/1.html">忽略我</a>'
+        )
+        monthly = parse_cilixiong_monthly_hot_html(home_html, "https://www.cilixiong.org")
+        self.assertEqual([c.title for c in monthly], ["幻视任务", "新片A"])
+        self.assertIn("4775.jpg", monthly[0].poster_url)
+
+        section_html = (
+            '<h2>观看历史</h2><a href="/play/hist1"><h3>历史旧片</h3></a>'
+            '<h2>最新上架</h2><a href="/play/new1"><h3>新上映电影</h3><span>HD</span></a>'
+        )
+        sec_cards = parse_4kvm_section_html(section_html, "https://www.4kvm.net", marker="最新上架")
+        self.assertEqual([c.title for c in sec_cards], ["新上映电影"])
 
 
 if __name__ == "__main__":
