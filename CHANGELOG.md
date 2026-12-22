@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.1.7](https://github.com/bosens-China/SniffCast/compare/v0.1.6...v0.1.7) (2026-12-22)
+
+
+### 新功能
+
+* **catalog:** 扩展首页榜单至 6 个并支持详情单源/聚合解析模式 ([6bc905c](https://github.com/bosens-China/SniffCast/commit/6bc905ca7773eceb95967774b53d2420f249a984))
+* **playback:** 支持全源历史断点续播与起播保护窗口 ([058f5af](https://github.com/bosens-China/SniffCast/commit/058f5af535d1b9a88782e6ec130b66f8b62518d2))
+* **remote:** 统一 SegmentedTabs、YouTube 详情页、极简卡片与全源续播 ([0260cf5](https://github.com/bosens-China/SniffCast/commit/0260cf5f7cf5c7cb516d482cd53f0e88108384fa))
+
+
+### 问题修复
+
+* **gateway:** 剥离伪装图片头的 HLS MPEG-TS 分片并保持 Range 对齐 ([768477a](https://github.com/bosens-China/SniffCast/commit/768477aaf65be2a76570ec33e25528d6c7b15751))
+* **gateway:** 将 Windows 计划任务优先级调整为 Normal ([4647a75](https://github.com/bosens-China/SniffCast/commit/4647a75a4f141dd6280f6bb1149ae06d5acada55))
+* **gateway:** 避免冷启动视频页误判需要登录并延长 blob 探测窗口 ([8e34b9c](https://github.com/bosens-China/SniffCast/commit/8e34b9c994c89be555e0242df5796cc21492aaa1))
+
 ## [0.1.6](https://github.com/bosens-China/SniffCast/compare/v0.1.5...v0.1.6) (2026-12-21)
 
 
