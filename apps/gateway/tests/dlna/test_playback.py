@@ -18,7 +18,7 @@ from backend.dlna.models import (
     inject_subtitle_into_didl,
 )
 from backend.dlna.models import format_didl_duration as _format_didl_duration
-from backend.dlna.session.transport import execute_session_cast, poll_session_once
+from backend.dlna.session.transport import execute_session_cast, normalize_resume_position, poll_session_once
 
 
 class TestDlnaDidlDurationAndElapsedFallback(unittest.TestCase):
@@ -323,6 +323,33 @@ class TestDlnaTransportTransientRetry(unittest.TestCase):
         self.assertIsNotNone(session.last_error)
         self.assertIn("投屏设备", session.last_error or "")
         self.assertNotIn("ClientOSError", session.last_error or "")
+
+    def test_normalize_resume_position_and_resume_pending_guards_history(self) -> None:
+        self.assertEqual(normalize_resume_position(0.0, 3600.0), 0.0)
+        self.assertEqual(normalize_resume_position(4.9, 3600.0), 0.0)
+        self.assertEqual(normalize_resume_position(120.0, 3600.0), 120.0)
+        self.assertEqual(normalize_resume_position(3420.0, 3600.0), 0.0)
+        self.assertEqual(normalize_resume_position(980.0, 1000.0), 0.0)
+        self.assertEqual(normalize_resume_position(120.0, 0.0), 120.0)
+
+        async def _run() -> None:
+            session, dmr = self._make_session()
+            session.media.url = "http://192.168.31.240:8000/v.mp4"
+            session.dmr = dmr
+            dmr.transport_state = "PLAYING"
+            dmr.media_position = 3.0
+            dmr.async_update = AsyncMock(return_value=None)
+            blocker = asyncio.Event()
+            session.resume_task = asyncio.create_task(blocker.wait())
+            try:
+                with patch("backend.dlna.session.transport.state_store.update_history_progress") as m_save:
+                    await poll_session_once(session)
+                    m_save.assert_not_called()
+            finally:
+                blocker.set()
+                await session.resume_task
+
+        asyncio.run(_run())
 
 
 if __name__ == "__main__":

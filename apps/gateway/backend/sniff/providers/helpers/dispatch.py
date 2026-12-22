@@ -155,6 +155,7 @@ async def cast_job_media(
     variant_url: str | None,
     title: str,
     poster_url: str | None = None,
+    start_position: float = 0.0,
     device_target: str | None = None,
     allow_local_urls: bool,
     proxy_mgr: ProxyManager,
@@ -228,6 +229,7 @@ async def cast_job_media(
             "mime_type": cast_mime,
             "poster_url": resolved_poster,
             "source_type": "proxy",
+            "start_position": start_position,
             "virtual_duration": probed_duration,
             "extra": {
                 "stream_id": session.stream_id,
@@ -246,6 +248,7 @@ async def cast_job_media(
         "mime_type": media.get("mimeType"),
         "poster_url": resolved_poster,
         "source_type": "direct",
+        "start_position": start_position,
         "extra": {"page_url": job.url},
     }
     if device_target:

@@ -278,6 +278,7 @@ export interface CastYouTubePayload {
   quality: YouTubeQuality;
   sponsorblock: boolean;
   cookies_txt?: string;
+  start_position?: number;
   device_target?: string;
 }
 
@@ -288,6 +289,7 @@ export interface CastMagnetPayload {
   subtitle_mode: SubtitleMode;
   subtitle_track_id?: string;
   poster_url?: string | null;
+  start_position?: number;
   device_target?: string;
 }
 
@@ -392,5 +394,6 @@ export interface CastSniffMediaPayload {
   variant_url?: string;
   title?: string;
   poster_url?: string | null;
+  start_position?: number;
   device_target?: string;
 }

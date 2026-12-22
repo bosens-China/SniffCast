@@ -268,6 +268,7 @@ class CastYouTubeRequest(BaseModel):
     sponsorblock: bool = Field(default=True)
     cookies_txt: str | None = Field(default=None)
     resume_session_id: str | None = Field(default=None, min_length=1, max_length=64)
+    start_position: float = Field(default=0.0, ge=0.0)
     client_elapsed_ms: int = Field(default=0, ge=0, le=120_000)
     device_target: str | None = Field(default=None)
 

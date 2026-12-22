@@ -96,6 +96,7 @@ async def api_cast_magnet(
             subtitle_mode=req.subtitle_mode,
             subtitle_track_id=req.subtitle_track_id,
             poster_url=req.poster_url,
+            start_position=req.start_position,
             device_target=req.device_target,
         )
     except ValueError as exc:

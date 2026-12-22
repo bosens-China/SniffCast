@@ -10,6 +10,7 @@ from typing import Any, Literal
 
 from backend.core.http import HLS_MIME_TYPE
 from backend.dlna.controller import dlna_controller
+from backend.dlna.session.transport import normalize_resume_position
 from backend.sniff.providers.auth import load_saved_cookies_txt
 from backend.youtube.control import YouTubeControlMixin
 from backend.youtube.extract import extractor as yt_extractor
@@ -101,6 +102,7 @@ class YouTubeEngine(YouTubeControlMixin, YouTubeHlsMixin, YouTubeMuxMixin):
         sponsorblock: bool = True,
         cookies_txt: str | None = None,
         resume_session_id: str | None = None,
+        start_position: float = 0.0,
         client_elapsed_ms: int = 0,
         device_target: str | None = None,
     ) -> dict[str, Any]:
@@ -158,6 +160,10 @@ class YouTubeEngine(YouTubeControlMixin, YouTubeHlsMixin, YouTubeMuxMixin):
             if info.duration:
                 start_sec = min(start_sec, max(0.0, info.duration - 1))
             skipped = previous.skipped_segments.copy()
+        elif start_position > 0.0 and (
+            resume_pos := normalize_resume_position(start_position, info.duration)
+        ) > 0.0:
+            start_sec = resume_pos
         elif sponsorblock and segments:
             opening = find_matching_sponsor_segment(0.2, segments)
             if opening is not None and opening.start <= 0.5 and opening.end > 1.0:

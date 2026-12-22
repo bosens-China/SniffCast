@@ -17,6 +17,7 @@ from backend.dlna.session.transport import (
     control_session_stop,
     control_session_volume,
     execute_session_cast,
+    normalize_resume_position,
     poll_session_once,
 )
 from backend.core.storage import state_store
@@ -92,19 +93,20 @@ class DLNAPlaybackMixin:
             virtual_duration=virtual_duration,
             extra=extra,
         )
+        resume_pos = normalize_resume_position(start_position, virtual_duration)
         state_store.upsert_history(
             url=url,
             title=session.media.title,
             source_type=source_type,
-            position=start_position,
+            position=resume_pos,
             duration=virtual_duration or 0.0,
             subtitle_url=subtitle_url,
             poster_url=poster_url,
             extra=extra,
         )
-        if start_position > 1.0:
+        if resume_pos > 0.0:
             session.resume_task = asyncio.create_task(
-                self._deferred_seek(start_position, expected_url=url, session=session)
+                self._deferred_seek(resume_pos, expected_url=url, session=session)
             )
         return await self._finish_control(session)
 

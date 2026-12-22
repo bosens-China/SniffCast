@@ -24,6 +24,20 @@ logger = logging.getLogger("sniffcast.dlna")
 
 _TRANSIENT_CONN_ERRORS = (UpnpConnectionError, OSError, asyncio.TimeoutError)
 _CONN_INTERRUPTED_MSG = "与投屏设备的连接被中断，请确认智能电视已开机且网络稳定后重试"
+RESUME_MIN_SECONDS = 5.0
+RESUME_END_RATIO = 0.95
+RESUME_END_TAIL_SECONDS = 30.0
+
+
+def normalize_resume_position(start_position: float, duration: float | None = None) -> float:
+    """Clamp resume position to 0 near the start (<5s) or end (>=95% / <30s left)."""
+    pos = max(0.0, float(start_position or 0.0))
+    if pos < RESUME_MIN_SECONDS:
+        return 0.0
+    dur = float(duration or 0.0)
+    if dur > 0.0 and (pos / dur >= RESUME_END_RATIO or (dur - pos) < RESUME_END_TAIL_SECONDS):
+        return 0.0
+    return pos
 
 
 async def execute_session_cast(
@@ -161,9 +175,17 @@ async def poll_session_once(session: DevicePlaybackSession) -> None:
             session.play_anchor_monotonic = time.monotonic()
 
         now = time.time()
+        now_mono = time.monotonic()
         pos = session.effective_position()
         dur = session.effective_duration()
-        if session.media.url and pos > 2.0 and now - session.last_history_save >= 5.0:
+        resume_pending = session.resume_task is not None and not session.resume_task.done()
+        if (
+            session.media.url
+            and pos > 2.0
+            and not resume_pending
+            and now_mono >= session.seek_guard_until
+            and now - session.last_history_save >= 5.0
+        ):
             state_store.update_history_progress(session.media.url, pos, dur)
             session.last_history_save = now
     except _TRANSIENT_CONN_ERRORS as exc:

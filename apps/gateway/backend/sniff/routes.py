@@ -80,6 +80,7 @@ async def cast_sniff_media(
             variant_url=req.variant_url,
             title=req.title,
             poster_url=req.poster_url,
+            start_position=req.start_position,
             device_target=req.device_target,
             proxy_mgr=proxy_mgr,
             dlna=dlna,

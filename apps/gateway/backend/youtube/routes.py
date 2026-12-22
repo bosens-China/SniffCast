@@ -47,6 +47,7 @@ async def cast_youtube_endpoint(
             sponsorblock=req.sponsorblock,
             cookies_txt=req.cookies_txt,
             resume_session_id=req.resume_session_id,
+            start_position=req.start_position,
             client_elapsed_ms=req.client_elapsed_ms,
             device_target=req.device_target,
         )
