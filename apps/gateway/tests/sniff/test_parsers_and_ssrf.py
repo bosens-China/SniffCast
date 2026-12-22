@@ -16,8 +16,9 @@ from backend.sniff.models import (
     is_youtube_auth_error,
     validate_public_http_url,
 )
-from backend.sniff.providers.auth import format_netscape_cookies
-from backend.sniff.providers.dom import PRIVATE_LITERAL_URL_RE, PageSsrfGuard
+from backend.sniff.providers.auth import BrowserAuthManager, format_netscape_cookies
+from backend.sniff.providers.chrome import PlaywrightChromeProvider
+from backend.sniff.providers.dom import PRIVATE_LITERAL_URL_RE, PageSsrfGuard, collect_page_frames_context
 from backend.sniff.providers.helpers import (
     dedupe_magnets,
     extract_magnets_from_text,
@@ -304,6 +305,61 @@ class PageSsrfGuardTests(unittest.TestCase):
             self.assertIsInstance(guard2.error, SsrfBlockedError)
 
         asyncio.run(_run())
+
+
+class AuthAndSettleHeuristicTests(unittest.TestCase):
+    def test_video_page_with_hidden_password_input_not_flagged_as_auth_required(self) -> None:
+        async def _run() -> None:
+            def _make_page(url: str, *, video_count: int, has_password: bool) -> MagicMock:
+                frame = MagicMock()
+                frame.evaluate = AsyncMock(
+                    return_value={
+                        "frameUrl": url,
+                        "title": "Watch",
+                        "noReferrer": False,
+                        "videoCount": video_count,
+                        "hasBlobVideo": video_count > 0,
+                        "durationSec": None,
+                        "resolution": None,
+                        "posterUrl": None,
+                        "isDrmSuspected": False,
+                        "discovered": [],
+                        "perfUrls": [],
+                        "magnetHrefs": [],
+                        "bodyText": "请登录",
+                        "hasPasswordInput": has_password,
+                    }
+                )
+                page = MagicMock(url=url, frames=[frame])
+                page.title = AsyncMock(return_value="Watch")
+                return page
+
+            video_ctx = await collect_page_frames_context(
+                _make_page("https://site.example/play/abc", video_count=1, has_password=True),
+                "https://site.example/play/abc",
+            )
+            self.assertFalse(video_ctx["auth_suspected"])
+
+            login_ctx = await collect_page_frames_context(
+                _make_page("https://site.example/login", video_count=1, has_password=True),
+                "https://site.example/login",
+            )
+            self.assertTrue(login_ctx["auth_suspected"])
+
+            no_video_ctx = await collect_page_frames_context(
+                _make_page("https://site.example/watch/123", video_count=0, has_password=True),
+                "https://site.example/watch/123",
+            )
+            self.assertTrue(no_video_ctx["auth_suspected"])
+
+        asyncio.run(_run())
+
+    def test_chrome_provider_blob_settle_timeout_default_and_override(self) -> None:
+        auth = BrowserAuthManager()
+        default_provider = PlaywrightChromeProvider(auth, settle_timeout_sec=4.5)
+        self.assertEqual(default_provider._blob_settle_timeout_sec, 9.0)
+        custom_provider = PlaywrightChromeProvider(auth, settle_timeout_sec=4.5, blob_settle_timeout_sec=12.0)
+        self.assertEqual(custom_provider._blob_settle_timeout_sec, 12.0)
 
 
 if __name__ == "__main__":

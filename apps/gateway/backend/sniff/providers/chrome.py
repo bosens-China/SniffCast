@@ -70,12 +70,18 @@ class PlaywrightChromeProvider:
         idle_timeout_sec: float = 300.0,
         navigation_timeout_ms: int = 20_000,
         settle_timeout_sec: float = 4.5,
+        blob_settle_timeout_sec: float | None = None,
     ) -> None:
         self._auth = auth_manager
         self._sem = asyncio.Semaphore(max(1, max_concurrency))
         self._idle_timeout_sec = max(1.0, float(idle_timeout_sec))
         self._navigation_timeout_ms = navigation_timeout_ms
         self._settle_timeout_sec = settle_timeout_sec
+        self._blob_settle_timeout_sec = (
+            max(settle_timeout_sec, float(blob_settle_timeout_sec))
+            if blob_settle_timeout_sec is not None
+            else settle_timeout_sec * 2.0
+        )
 
         self._ctx_lock = asyncio.Lock()
         self._pw: Any = None
@@ -305,7 +311,13 @@ class PlaywrightChromeProvider:
                     await on_progress("正在尝试触发播放器以捕获媒体流...")
                     await trigger_muted_playback(page)
 
-                deadline = time.monotonic() + self._settle_timeout_sec
+                has_blob = bool((dom_ctx.get("video_summary") or {}).get("hasBlobVideo"))
+                settle_sec = (
+                    self._blob_settle_timeout_sec
+                    if (has_blob and not media_captured.is_set())
+                    else self._settle_timeout_sec
+                )
+                deadline = time.monotonic() + settle_sec
                 while (
                     time.monotonic() < deadline
                     and not cancel_event.is_set()

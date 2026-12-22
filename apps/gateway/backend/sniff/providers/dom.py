@@ -281,9 +281,8 @@ async def collect_page_frames_context(page: Any, page_url: str) -> dict[str, Any
     current_url = str(getattr(page, "url", page_url) or page_url).lower()
     url_path = urlparse(current_url).path.lower()
     auth_suspected = (
-        has_password_input
-        or any(marker in url_path for marker in _AUTH_URL_MARKERS)
-        or (auth_text_hit and not summary["hasVideoTag"])
+        any(marker in url_path for marker in _AUTH_URL_MARKERS)
+        or ((has_password_input or auth_text_hit) and not summary["hasVideoTag"])
     )
 
     return {
