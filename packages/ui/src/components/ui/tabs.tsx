@@ -45,3 +45,65 @@ export function TabsContent({
     />
   );
 }
+
+export interface SegmentedTabOption<T extends string = string> {
+  value: T;
+  label: React.ReactNode;
+  title?: string;
+  disabled?: boolean;
+  className?: string;
+}
+
+interface SegmentedTabsProps<T extends string = string> {
+  value: T;
+  onValueChange: (value: T) => void;
+  items: SegmentedTabOption<T>[];
+  ariaLabel: string;
+  className?: string;
+  itemClassName?: string;
+  stretchMobile?: boolean;
+}
+
+export function SegmentedTabs<T extends string = string>({
+  value,
+  onValueChange,
+  items,
+  ariaLabel,
+  className,
+  itemClassName,
+  stretchMobile = false,
+}: SegmentedTabsProps<T>) {
+  return (
+    <TabsPrimitive.Root
+      value={value}
+      onValueChange={(next) => onValueChange(next as T)}
+      className={cn("min-w-0 max-w-full", stretchMobile && "w-full sm:w-auto")}
+    >
+      <TabsPrimitive.List
+        aria-label={ariaLabel}
+        className={cn(
+          "inline-flex min-w-0 max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-border bg-muted/50 p-1 text-muted-foreground [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+          stretchMobile && "flex w-full justify-between gap-0.5 sm:inline-flex sm:w-auto sm:justify-start sm:gap-1",
+          className
+        )}
+      >
+        {items.map((item) => (
+          <TabsPrimitive.Trigger
+            key={item.value}
+            value={item.value}
+            title={item.title}
+            disabled={item.disabled}
+            className={cn(
+              "inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-md px-3 text-xs font-medium whitespace-nowrap transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-2xs sm:h-8",
+              stretchMobile && "flex-auto px-1.5 text-[11px] sm:flex-none sm:px-3 sm:text-xs",
+              itemClassName,
+              item.className
+            )}
+          >
+            {item.label}
+          </TabsPrimitive.Trigger>
+        ))}
+      </TabsPrimitive.List>
+    </TabsPrimitive.Root>
+  );
+}

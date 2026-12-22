@@ -5,9 +5,7 @@ import type {
   CatalogSearchResponse,
   CatalogYouTubeItem,
 } from "@sniffcast/shared";
-import {
-  AlertTriangle, ArrowLeft, Cast, ChevronRight, Film, ListVideo, Loader2, Magnet, Play, Star,
-} from "lucide-react";
+import { AlertTriangle, ArrowLeft, Film, Loader2, Magnet, Play, Star } from "lucide-react";
 import { Badge } from "@sniffcast/ui/badge";
 import { Button } from "@sniffcast/ui/button";
 import { Card, CardContent } from "@sniffcast/ui/card";
@@ -37,8 +35,6 @@ interface CatalogSearchResultsProps {
   onBackToFeed: () => void;
   onSelectItem: (card: CatalogCard) => void;
   onPrefetchItem?: (card: CatalogCard) => void;
-  onCastOnline: (card: CatalogCard) => void;
-  onCastYouTube: (item: CatalogYouTubeItem) => void;
   onOpenYouTubeOptions: (item: CatalogYouTubeItem) => void;
   onLoadMoreYouTube: () => void;
 }
@@ -104,12 +100,11 @@ function CardBackdropPoster({
 export function CatalogSearchResults({
   query, selectedTab, loading, result, error,
   youtubeHasMore, youtubeLoadingMore, connectivityReport, torrserverReady, castingTargetKey,
-  onSelectTab, onBackToFeed, onSelectItem, onPrefetchItem, onCastOnline,
-  onCastYouTube, onOpenYouTubeOptions, onLoadMoreYouTube,
+  onSelectTab, onBackToFeed, onSelectItem, onPrefetchItem,
+  onOpenYouTubeOptions, onLoadMoreYouTube,
 }: CatalogSearchResultsProps) {
   const { isDesktop } = useViewport();
   const isTouch = !isDesktop;
-  const iconBtnClass = cn("rounded-full", isTouch ? "size-8" : "size-7");
   const onlineItems = result?.online_items ?? [];
   const youtubeItems = result?.youtube_items ?? [];
   const magnetItems = result?.magnet_items ?? [];
@@ -176,32 +171,10 @@ export function CatalogSearchResults({
                     <div className="flex min-h-[68px] min-w-0 flex-1 flex-col justify-center gap-0.5 sm:min-h-[76px]">
                       <p className="line-clamp-2 text-xs leading-snug font-medium text-foreground group-hover:text-primary">{item.title}</p>
                       <p className="truncate text-[11px] text-muted-foreground">
-                        {[isDrama ? "多集剧集" : "在线片源", item.year || item.badge].filter(Boolean).join(" · ")}
+                        {[isDrama ? "多集剧集" : isDirectMovie ? "在线电影" : "在线片源", item.year || item.badge].filter(Boolean).join(" · ")}
                       </p>
                     </div>
                   </button>
-                  <div className="flex shrink-0 items-center gap-0.5">
-                    {isDirectMovie ? (
-                      <Button
-                        type="button" size="icon-sm" variant="secondary"
-                        className={cn(iconBtnClass, "hover:bg-primary hover:text-primary-foreground")}
-                        disabled={isCasting} onClick={() => onCastOnline(item)}
-                        title="投屏" aria-label={`投屏 ${item.title}`}
-                      >
-                        {isCasting ? <Loader2 className="size-3.5 animate-spin" /> : <Cast className="size-3.5" />}
-                      </Button>
-                    ) : (
-                      <Button
-                        type="button" size="icon-sm" variant="ghost"
-                        className={cn(iconBtnClass, "text-muted-foreground hover:text-foreground")}
-                        onClick={() => onSelectItem(item)}
-                        title={isDrama ? "选集" : "详情"}
-                        aria-label={`${isDrama ? "选集" : "详情"} ${item.title}`}
-                      >
-                        <ListVideo className="size-3.5" />
-                      </Button>
-                    )}
-                  </div>
                 </div>
               );
             })}
@@ -254,15 +227,6 @@ export function CatalogSearchResults({
                     </p>
                   </div>
                 </button>
-                <div className="flex shrink-0 items-center gap-0.5">
-                  <Button
-                    type="button" size="icon-sm" variant="ghost"
-                    className={cn(iconBtnClass, "text-muted-foreground hover:text-foreground")}
-                    onClick={() => onSelectItem(item)} title="查看资源" aria-label={`查看 ${item.title} 资源`}
-                  >
-                    <ChevronRight className="size-3.5" />
-                  </Button>
-                </div>
               </div>
             ))}
           </div>
@@ -283,7 +247,6 @@ export function CatalogSearchResults({
       loadingMore={youtubeLoadingMore}
       error={errors["youtube"]}
       castingTargetKey={castingTargetKey}
-      onCastYouTube={onCastYouTube}
       onOpenYouTubeOptions={onOpenYouTubeOptions}
       onLoadMore={onLoadMoreYouTube}
     />
@@ -339,7 +302,6 @@ export function CatalogSearchResults({
           <SearchSourceTabs
             tabs={tabs}
             selectedTab={selectedTab}
-            isTouch={isTouch}
             onSelectTab={onSelectTab}
           />
 

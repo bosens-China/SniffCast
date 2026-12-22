@@ -4,6 +4,7 @@ import { ArrowUpDown, Check, Loader2, Play, SkipForward } from "lucide-react";
 import { Badge } from "@sniffcast/ui/badge";
 import { Button } from "@sniffcast/ui/button";
 import { Card, CardContent } from "@sniffcast/ui/card";
+import { SegmentedTabs } from "@sniffcast/ui/tabs";
 import { cn } from "@sniffcast/ui/utils";
 import { useViewport } from "@/modules/viewport/useViewport";
 
@@ -185,59 +186,28 @@ export function EpisodeSelector({
         ) : null}
 
         {seasonList.length > 1 ? (
-          <div
-            role="tablist"
-            aria-label="分季切换"
-            className="flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible sm:pb-0"
-          >
-            {seasonList.map((season) => {
-              const active = season === activeSeason;
-              return (
-                <button
-                  key={season}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => handleSelectSeason(season)}
-                  className={cn(
-                    "shrink-0 cursor-pointer rounded-lg border py-1 text-xs font-medium transition-colors",
-                    isTouch ? "min-h-9 px-3" : "min-h-7 px-2.5",
-                    active
-                      ? "border-primary bg-primary text-primary-foreground"
-                      : "border-border bg-muted/40 text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  第 {season} 季
-                </button>
-              );
-            })}
-          </div>
+          <SegmentedTabs
+            value={String(activeSeason)}
+            onValueChange={(next) => handleSelectSeason(Number(next))}
+            ariaLabel="分季切换"
+            items={seasonList.map((season) => ({
+              value: String(season),
+              label: `第 ${season} 季`,
+            }))}
+          />
         ) : null}
 
         {chunks.length > 1 ? (
-          <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible sm:pb-0">
-            {chunks.map((chunk, idx) => {
-              const active = idx === activeChunkIdx;
-              return (
-                <button
-                  key={chunk.label}
-                  type="button"
-                  onClick={() => setSelectedChunk(idx)}
-                  className={cn(
-                    "shrink-0 cursor-pointer rounded-md font-medium tabular-nums transition-colors",
-                    isTouch
-                      ? "min-h-9 px-3 py-1 text-xs"
-                      : "min-h-7 px-2 py-0.5 text-[11px]",
-                    active
-                      ? "bg-secondary text-foreground"
-                      : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
-                  )}
-                >
-                  {chunk.label}
-                </button>
-              );
-            })}
-          </div>
+          <SegmentedTabs
+            value={String(activeChunkIdx)}
+            onValueChange={(next) => setSelectedChunk(Number(next))}
+            ariaLabel="集数分段"
+            itemClassName="tabular-nums"
+            items={chunks.map((chunk, idx) => ({
+              value: String(idx),
+              label: chunk.label,
+            }))}
+          />
         ) : null}
 
         <div className="grid grid-cols-4 gap-2 sm:grid-cols-6 sm:gap-1.5 lg:grid-cols-6 xl:grid-cols-8">

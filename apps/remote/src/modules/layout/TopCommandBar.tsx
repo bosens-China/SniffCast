@@ -22,7 +22,7 @@ import type { RemoteSection } from "./types";
 interface TopCommandBarProps {
   onCastSuccess: (status: PlaybackStatus, expand?: boolean) => void;
   activeSection: RemoteSection;
-  routeName?: "home" | "search" | "detail" | "sniff" | "history";
+  routeName?: "home" | "search" | "detail" | "youtube" | "sniff" | "history";
   onSelectSection: (section: RemoteSection) => void;
   wsConnected: boolean;
   historyCount: number;

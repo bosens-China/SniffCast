@@ -2,6 +2,7 @@ import type {
   CatalogCard,
   CatalogDetailResponse,
   CatalogEpisodeItem,
+  CatalogResolveMode,
   PlaybackStatus,
 } from "@sniffcast/shared";
 import { AlertTriangle, ArrowLeft, Loader2, Settings2 } from "lucide-react";
@@ -13,6 +14,7 @@ import { SourceCards } from "./detail/SourceCards";
 
 interface CatalogDetailPanelProps {
   seed: CatalogCard | null;
+  resolveMode?: CatalogResolveMode;
   loading: boolean;
   detail: CatalogDetailResponse | null;
   error: string | null;
@@ -43,6 +45,7 @@ interface CatalogDetailPanelProps {
 
 export function CatalogDetailPanel({
   seed,
+  resolveMode = "aggregate",
   loading,
   detail,
   error,
@@ -120,7 +123,11 @@ export function CatalogDetailPanel({
             <Card className="border-border bg-card">
               <CardContent className="flex items-center justify-center gap-2 py-8 text-xs text-muted-foreground">
                 <Loader2 className="size-4 animate-spin text-foreground" />
-                <span>正在匹配在线播放源、分集目录与磁力资源...</span>
+                <span>
+                  {resolveMode === "source_only"
+                    ? "正在加载片源详情..."
+                    : "正在匹配在线播放源、分集目录与磁力资源..."}
+                </span>
               </CardContent>
             </Card>
           ) : error ? (
@@ -152,6 +159,8 @@ export function CatalogDetailPanel({
 
               <SourceCards
                 mode={isSeries ? "series" : "movie"}
+                resolveMode={resolveMode}
+                seedSource={seed?.source}
                 title={title}
                 posterUrl={posterUrl}
                 primarySourceUrl={primarySourceUrl}

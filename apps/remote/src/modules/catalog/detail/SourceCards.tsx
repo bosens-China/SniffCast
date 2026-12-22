@@ -2,6 +2,8 @@ import { useState } from "react";
 import type {
   CatalogCard,
   CatalogMagnetItem,
+  CatalogResolveMode,
+  CatalogSourceKind,
   PlaybackStatus,
 } from "@sniffcast/shared";
 import {
@@ -24,6 +26,8 @@ import { useViewport } from "@/modules/viewport/useViewport";
 
 interface SourceCardsProps {
   mode: "movie" | "series";
+  resolveMode?: CatalogResolveMode;
+  seedSource?: CatalogSourceKind;
   title: string;
   posterUrl: string;
   primarySourceUrl?: string;
@@ -44,6 +48,8 @@ interface SourceCardsProps {
 
 export function SourceCards({
   mode,
+  resolveMode = "aggregate",
+  seedSource,
   title,
   posterUrl,
   primarySourceUrl,
@@ -177,13 +183,17 @@ export function SourceCards({
   );
 
   if (mode === "series") {
+    const showMagnetInSeries = resolveMode !== "source_only" || seedSource !== "4kvm";
     const cleanPrimary = (primarySourceUrl || "").trim();
     const altOnlineItems = cleanPrimary
       ? onlineItems.filter((item) => item.detail_url.trim() !== cleanPrimary)
       : onlineItems.slice(1);
+    if (!showMagnetInSeries && altOnlineItems.length === 0) {
+      return null;
+    }
     const summary = [
       altOnlineItems.length > 0 ? `其他 4k 源 ${altOnlineItems.length} 个` : "",
-      magnetLinks.length > 0 ? `磁力 ${magnetLinks.length} 个` : "",
+      showMagnetInSeries && magnetLinks.length > 0 ? `磁力 ${magnetLinks.length} 个` : "",
     ]
       .filter(Boolean)
       .join(" · ");
@@ -226,7 +236,7 @@ export function SourceCards({
                   {altOnlineItems.map((item) => renderOnlineRow(item, "bg-muted/30"))}
                 </div>
               ) : null}
-              {renderMagnetSection()}
+              {showMagnetInSeries ? renderMagnetSection() : null}
             </div>
           ) : null}
         </CardContent>
@@ -234,6 +244,8 @@ export function SourceCards({
     );
   }
 
+  const showOnline = resolveMode !== "source_only" || seedSource !== "cilixiong";
+  const showMagnet = resolveMode !== "source_only" || seedSource !== "4kvm";
   const primaryOnline = onlineItems[0] ?? null;
   const extraOnline = onlineItems.slice(1);
   const primaryCasting = Boolean(
@@ -242,7 +254,7 @@ export function SourceCards({
 
   return (
     <div className="flex flex-col gap-3.5">
-      <Card className="border-border bg-card">
+      {showOnline ? <Card className="border-border bg-card">
         <CardContent className="space-y-2.5 p-3.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
@@ -330,15 +342,20 @@ export function SourceCards({
             </div>
           ) : (
             <p className="text-xs text-muted-foreground">
-              {errors["4kvm"] || "暂未在 4k影视 匹配到在线片源，可优先选用下方磁力资源。"}
+              {errors["4kvm"] ||
+                (showMagnet
+                  ? "暂未在 4k影视 匹配到在线片源，可优先选用下方磁力资源。"
+                  : "暂未在 4k影视 匹配到在线片源。")}
             </p>
           )}
         </CardContent>
-      </Card>
+      </Card> : null}
 
-      <Card className="border-border bg-card">
-        <CardContent className="p-3.5">{renderMagnetSection()}</CardContent>
-      </Card>
+      {showMagnet ? (
+        <Card className="border-border bg-card">
+          <CardContent className="p-3.5">{renderMagnetSection()}</CardContent>
+        </Card>
+      ) : null}
     </div>
   );
 }

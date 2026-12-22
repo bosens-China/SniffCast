@@ -1,9 +1,4 @@
-import type {
-  CatalogYouTubeItem,
-  PlaybackStatus,
-  YouTubeQuality,
-} from "@sniffcast/shared";
-import { YouTubeOptionsDialog } from "@/modules/cast/YouTubeOptionsDialog";
+import type { PlaybackStatus } from "@sniffcast/shared";
 import type { SourceConnectivityState } from "@/modules/connectivity/useSourceConnectivity";
 import type { useRemoteGateway } from "@/modules/hooks/useRemoteGateway";
 import type { useTorrServerGate } from "@/modules/hooks/useTorrServerGate";
@@ -22,13 +17,6 @@ interface RemoteDialogsHostProps {
   gateway: GatewayController;
   power: HostPowerController;
   torrGate: TorrGateController;
-  ytOptionsItem: CatalogYouTubeItem | null;
-  onCloseYtOptions: () => void;
-  onCastYouTubeWithOptions: (
-    item: CatalogYouTubeItem,
-    options: { quality: YouTubeQuality; sponsorblock: boolean }
-  ) => void;
-  onOpenYouTubeInSniff: (item: CatalogYouTubeItem) => void;
   devicesOpen: boolean;
   onDevicesOpenChange: (open: boolean) => void;
   capsOpen: boolean;
@@ -45,10 +33,6 @@ export function RemoteDialogsHost({
   gateway,
   power,
   torrGate,
-  ytOptionsItem,
-  onCloseYtOptions,
-  onCastYouTubeWithOptions,
-  onOpenYouTubeInSniff,
   devicesOpen,
   onDevicesOpenChange,
   capsOpen,
@@ -62,14 +46,6 @@ export function RemoteDialogsHost({
 }: RemoteDialogsHostProps) {
   return (
     <>
-      <YouTubeOptionsDialog
-        item={ytOptionsItem}
-        onOpenChange={(open) => {
-          if (!open) onCloseYtOptions();
-        }}
-        onCast={onCastYouTubeWithOptions}
-        onOpenInSniff={onOpenYouTubeInSniff}
-      />
       <DeviceManagementSheet
         open={devicesOpen}
         onOpenChange={onDevicesOpenChange}

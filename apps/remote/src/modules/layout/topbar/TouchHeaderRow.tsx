@@ -142,7 +142,7 @@ export function TouchHeaderRow({
         {isTablet ? (
           <nav
             aria-label="平板导航"
-            className="inline-flex items-center rounded-lg border border-border bg-muted/60 p-0.5"
+            className="inline-flex items-center gap-1 rounded-lg border border-border bg-muted/50 p-1"
           >
             {tabletNavItems.map(({ id, label, Icon, badge }) => {
               const active =
@@ -154,7 +154,7 @@ export function TouchHeaderRow({
                   aria-current={active ? "page" : undefined}
                   onClick={() => onSelectSection(id)}
                   className={cn(
-                    "inline-flex h-9 min-h-9 cursor-pointer items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors",
+                    "inline-flex h-9 min-h-9 cursor-pointer items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors sm:h-8 sm:min-h-8",
                     active
                       ? "bg-card text-foreground shadow-2xs"
                       : "text-muted-foreground hover:text-foreground"

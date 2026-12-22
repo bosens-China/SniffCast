@@ -5,11 +5,13 @@ import type {
   CatalogConnectivityResponse,
   CatalogEpisodeItem,
   CatalogFeedKind,
+  CatalogResolveMode,
   CatalogYouTubeItem,
   PlaybackCatalogContext,
   PlaybackStatus,
 } from "@sniffcast/shared";
 import { InlineCastBanner } from "@/modules/cast/InlineCastBanner";
+import { YouTubeDetailPanel } from "@/modules/cast/YouTubeDetailPanel";
 import type { useInlineCast } from "@/modules/cast/useInlineCast";
 import { CatalogDiscoverView } from "@/modules/catalog/detail/CatalogDiscoverView";
 import type { useRemoteCatalog } from "@/modules/catalog/useRemoteCatalog";
@@ -47,7 +49,7 @@ interface RemoteRoutesViewProps {
   onSelectFeed: (feed: CatalogFeedKind) => void;
   onGoToFeedPage: (page: number) => void;
   onSelectSearchTab: (tab: SearchSourceTab) => void;
-  onOpenDetail: (card: CatalogCard) => void;
+  onOpenDetail: (card: CatalogCard, mode?: CatalogResolveMode) => void;
   onBack: (fallback: RemoteRoute) => void;
   onBackToFeed: () => void;
   onOpenHistory: () => void;
@@ -160,7 +162,6 @@ export function RemoteRoutesView({
     onResumed: onCastSuccess,
     onDetailMagnetCastSuccess,
     onCastOnline,
-    onCastYouTube: (item: CatalogYouTubeItem) => void inlineCast.castYouTubeDirect(item),
     onOpenYouTubeOptions,
     onPlayEpisode,
     onRequireTorrServer: torrGate.ensureReady,
@@ -214,9 +215,28 @@ export function RemoteRoutesView({
 
       {route.name === "detail" ? (
         <CatalogDiscoverView
-          key={route.detailUrl || route.title || "detail"}
+          key={`${route.mode ?? "aggregate"}|${route.detailUrl || route.title || "detail"}`}
           route={route}
           {...sharedDiscoverProps}
+        />
+      ) : null}
+
+      {route.name === "youtube" ? (
+        <YouTubeDetailPanel
+          key={route.url}
+          route={route}
+          status={gateway.status}
+          hasSelectedDevice={Boolean(gateway.selectedDevice)}
+          authBusy={gateway.authBusy}
+          backLabel={backLabel}
+          showHomeShortcut={showDetailHomeShortcut}
+          onBack={() => onBack(createHomeRoute(catalog.activeFeed, 1))}
+          onBackToFeed={onBackToFeed}
+          onOpenAuth={gateway.openAuthWindow}
+          onRequireDevice={onRequireDevice}
+          onCastSuccess={onCastSuccess}
+          onOpenRemote={onOpenRemote}
+          onToast={onToast}
         />
       ) : null}
 

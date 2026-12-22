@@ -2,7 +2,9 @@ import type {
   CatalogCard,
   CatalogFeedKind,
   CatalogMediaKind,
+  CatalogResolveMode,
   CatalogSourceKind,
+  CatalogYouTubeItem,
   PlaybackCatalogContext,
 } from "@sniffcast/shared";
 import type { RemoteSection } from "@/modules/layout/types";
@@ -31,6 +33,16 @@ export interface DetailRoute {
   posterUrl: string;
   mediaKind: CatalogMediaKind;
   badge: string;
+  mode?: CatalogResolveMode;
+}
+
+export interface YouTubeDetailRoute {
+  name: "youtube";
+  url: string;
+  title: string;
+  posterUrl: string;
+  channel: string;
+  durationSec: number;
 }
 
 export interface SniffRoute {
@@ -45,13 +57,29 @@ export type RemoteRoute =
   | HomeRoute
   | SearchRoute
   | DetailRoute
+  | YouTubeDetailRoute
   | SniffRoute
   | HistoryRoute;
 
-const VALID_FEEDS = new Set<CatalogFeedKind>(["douban_top250", "hot"]);
+const VALID_FEEDS = new Set<CatalogFeedKind>([
+  "douban_top250",
+  "imdb_top250",
+  "monthly_hot",
+  "hot",
+  "latest_movies",
+  "latest_tv",
+]);
 const VALID_TABS = new Set<SearchSourceTab>(["all", "online", "youtube", "magnet"]);
 const VALID_SOURCES = new Set<CatalogSourceKind>(["4kvm", "cilixiong"]);
 const VALID_MEDIA_KINDS = new Set<CatalogMediaKind>(["movie", "drama", "unknown"]);
+const FEED_BACK_LABELS: Record<CatalogFeedKind, string> = {
+  douban_top250: "返回豆瓣 Top250",
+  imdb_top250: "返回 IMDB Top250",
+  monthly_hot: "返回月度排行",
+  hot: "返回热播榜",
+  latest_movies: "返回最新电影",
+  latest_tv: "返回最近剧集",
+};
 
 export function createHomeRoute(
   feed: CatalogFeedKind = "douban_top250",
@@ -73,7 +101,10 @@ export function createSearchRoute(
   };
 }
 
-export function detailCardToRoute(card: CatalogCard): DetailRoute {
+export function detailCardToRoute(
+  card: CatalogCard,
+  mode: CatalogResolveMode = "aggregate"
+): DetailRoute {
   return {
     name: "detail",
     source: VALID_SOURCES.has(card.source) ? card.source : "",
@@ -84,6 +115,18 @@ export function detailCardToRoute(card: CatalogCard): DetailRoute {
     posterUrl: (card.poster_url || "").trim(),
     mediaKind: VALID_MEDIA_KINDS.has(card.media_kind) ? card.media_kind : "unknown",
     badge: (card.badge || "").trim(),
+    mode,
+  };
+}
+
+export function youtubeItemToDetailRoute(item: CatalogYouTubeItem): YouTubeDetailRoute {
+  return {
+    name: "youtube",
+    url: (item.url || "").trim(),
+    title: (item.title || "").trim(),
+    posterUrl: (item.thumbnail_url || "").trim(),
+    channel: (item.channel || "").trim(),
+    durationSec: Number.isFinite(item.duration_sec) ? Math.max(0, Math.floor(item.duration_sec)) : 0,
   };
 }
 
@@ -118,7 +161,8 @@ export function routeToDetailCard(route: DetailRoute): CatalogCard {
 }
 
 export function getDetailRouteKey(route: DetailRoute): string {
-  return `${route.source}|${route.detailUrl}|${route.title.toLowerCase()}|${route.year}`;
+  const mode = route.mode === "source_only" ? "source_only" : "aggregate";
+  return `${mode}|${route.source}|${route.detailUrl}|${route.title.toLowerCase()}|${route.year}`;
 }
 
 export function parseRemoteRoute(pathname: string, search: string): RemoteRoute {
@@ -142,14 +186,26 @@ export function parseRemoteRoute(pathname: string, search: string): RemoteRoute 
   }
   if (cleanPath === "/detail") {
     const rawSource = (params.get("source") || "").trim().toLowerCase();
-    const source: CatalogSourceKind | "" =
-      rawSource === "4kvm" || rawSource === "cilixiong" ? rawSource : "";
     const detailUrl = (params.get("url") || "").trim();
     const title = (params.get("title") || "").trim();
+    if (rawSource === "youtube" && detailUrl) {
+      const rawDuration = Number(params.get("duration") || "0");
+      return {
+        name: "youtube",
+        url: detailUrl,
+        title,
+        posterUrl: (params.get("poster") || "").trim(),
+        channel: (params.get("channel") || "").trim(),
+        durationSec: Number.isFinite(rawDuration) ? Math.max(0, Math.floor(rawDuration)) : 0,
+      };
+    }
+    const source: CatalogSourceKind | "" =
+      rawSource === "4kvm" || rawSource === "cilixiong" ? rawSource : "";
     if (!title && !detailUrl) {
       return createHomeRoute();
     }
     const rawKind = (params.get("kind") || "unknown").trim().toLowerCase() as CatalogMediaKind;
+    const rawMode = (params.get("mode") || "").trim().toLowerCase();
     return {
       name: "detail",
       source,
@@ -160,6 +216,7 @@ export function parseRemoteRoute(pathname: string, search: string): RemoteRoute 
       posterUrl: (params.get("poster") || "").trim(),
       mediaKind: VALID_MEDIA_KINDS.has(rawKind) ? rawKind : "unknown",
       badge: (params.get("badge") || "").trim(),
+      mode: rawMode === "source_only" ? "source_only" : "aggregate",
     };
   }
 
@@ -190,9 +247,20 @@ export function buildRemoteUrl(route: RemoteRoute): string {
       if (route.rating) qs.set("rating", route.rating);
       if (route.mediaKind && route.mediaKind !== "unknown") qs.set("kind", route.mediaKind);
       if (route.badge) qs.set("badge", route.badge);
+      if (route.mode === "source_only") qs.set("mode", "source_only");
       if (route.posterUrl && route.posterUrl.length <= 320) qs.set("poster", route.posterUrl);
       const encoded = qs.toString();
       return encoded ? `/detail?${encoded}` : "/";
+    }
+    case "youtube": {
+      const qs = new URLSearchParams();
+      qs.set("source", "youtube");
+      if (route.url) qs.set("url", route.url);
+      if (route.title) qs.set("title", route.title);
+      if (route.channel) qs.set("channel", route.channel);
+      if (route.durationSec > 0) qs.set("duration", String(Math.floor(route.durationSec)));
+      if (route.posterUrl && route.posterUrl.length <= 320) qs.set("poster", route.posterUrl);
+      return `/detail?${qs.toString()}`;
     }
     case "home": {
       const qs = new URLSearchParams();
@@ -216,12 +284,13 @@ export function getBackLabelForRoute(prev: RemoteRoute | null): string {
     case "search":
       return "返回搜索结果";
     case "detail":
+    case "youtube":
       return prev.title ? `返回「${prev.title}」` : "返回详情";
     case "history":
       return "返回观看历史";
     case "sniff":
       return "返回解析页";
     case "home":
-      return prev.feed === "hot" ? "返回热播榜" : "返回首页";
+      return FEED_BACK_LABELS[prev.feed] ?? "返回首页";
   }
 }

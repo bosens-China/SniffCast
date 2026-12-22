@@ -16,6 +16,7 @@ import {
   getRouteSection,
   parseRemoteRoute,
   routeToDetailCard,
+  youtubeItemToDetailRoute,
 } from "../src/modules/routing/routes.ts";
 
 test("classifySmartInput distinguishes movie queries from direct links and magnets", () => {
@@ -129,11 +130,20 @@ test("GatewayClient catalog endpoints and site URL config patch use expected URL
 test("remote URL router round-trips home, search, detail, sniff, and history routes", () => {
   assert.equal(buildRemoteUrl(createHomeRoute("douban_top250", 1)), "/");
   assert.equal(buildRemoteUrl(createHomeRoute("hot", 1)), "/?feed=hot");
+  assert.equal(buildRemoteUrl(createHomeRoute("imdb_top250", 2)), "/?feed=imdb_top250&page=2");
+  assert.equal(buildRemoteUrl(createHomeRoute("monthly_hot", 1)), "/?feed=monthly_hot");
+  assert.equal(buildRemoteUrl(createHomeRoute("latest_movies", 1)), "/?feed=latest_movies");
+  assert.equal(buildRemoteUrl(createHomeRoute("latest_tv", 1)), "/?feed=latest_tv");
   assert.equal(buildRemoteUrl(createHomeRoute("douban_top250", 3)), "/?page=3");
   assert.deepEqual(parseRemoteRoute("/", "?feed=hot&page=2"), {
     name: "home",
     feed: "hot",
     page: 2,
+  });
+  assert.deepEqual(parseRemoteRoute("/", "?feed=latest_tv&page=1"), {
+    name: "home",
+    feed: "latest_tv",
+    page: 1,
   });
 
   const searchRoute = createSearchRoute("庆余年", "youtube");
@@ -154,12 +164,15 @@ test("remote URL router round-trips home, search, detail, sniff, and history rou
     detail_url: "https://www.4kvm.net/play/qyn2",
     media_kind: "drama",
   };
-  const detailRoute = detailCardToRoute(card);
+  const detailRoute = detailCardToRoute(card, "source_only");
   const detailUrl = buildRemoteUrl(detailRoute);
+  assert.ok(detailUrl.includes("mode=source_only"));
   const [detailPath, detailQs] = detailUrl.split("?");
   const parsedDetail = parseRemoteRoute(detailPath, `?${detailQs}`);
   assert.deepEqual(parsedDetail, detailRoute);
   assert.equal(routeToDetailCard(parsedDetail).title, "庆余年 第二季");
+  assert.equal(detailCardToRoute(card, "aggregate").mode, "aggregate");
+  assert.ok(!buildRemoteUrl(detailCardToRoute(card, "aggregate")).includes("mode="));
 
   assert.equal(getRouteSection(parseRemoteRoute("/sniff", "")), "sniff");
   assert.equal(getRouteSection(parseRemoteRoute("/history", "")), "history");
@@ -185,4 +198,22 @@ test("remote URL router round-trips home, search, detail, sniff, and history rou
   assert.equal(resumedRoute.name, "detail");
   assert.equal(resumedRoute.title, "庆余年 第二季");
   assert.equal(resumedRoute.mediaKind, "drama");
+
+  const ytRoute = youtubeItemToDetailRoute({
+    id: "yt1",
+    title: "Test YouTube Video",
+    channel: "Test Channel",
+    duration_sec: 125,
+    view_count: 1000,
+    thumbnail_url: "https://i.ytimg.com/vi/abc12345678/hqdefault.jpg",
+    url: "https://www.youtube.com/watch?v=abc12345678",
+    is_playlist: false,
+    playlist_count: 0,
+  });
+  const ytUrl = buildRemoteUrl(ytRoute);
+  assert.ok(ytUrl.startsWith("/detail?source=youtube&"));
+  const [ytPath, ytQs] = ytUrl.split("?");
+  assert.deepEqual(parseRemoteRoute(ytPath, `?${ytQs}`), ytRoute);
+  assert.equal(getRouteSection(ytRoute), "discover");
+  assert.equal(getBackLabelForRoute(ytRoute), "返回「Test YouTube Video」");
 });

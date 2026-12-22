@@ -1,17 +1,10 @@
 import { useMemo, useState } from "react";
 import type { CatalogYouTubeItem } from "@sniffcast/shared";
-import {
-  Cast,
-  ChevronDown,
-  ListVideo,
-  Loader2,
-  Play,
-  SlidersHorizontal,
-  Youtube,
-} from "lucide-react";
+import { ChevronDown, ListVideo, Loader2, Play, Youtube } from "lucide-react";
 import { Badge } from "@sniffcast/ui/badge";
 import { Button } from "@sniffcast/ui/button";
 import { Card, CardContent } from "@sniffcast/ui/card";
+import { SegmentedTabs } from "@sniffcast/ui/tabs";
 import { cn } from "@sniffcast/ui/utils";
 import { useViewport } from "@/modules/viewport/useViewport";
 
@@ -23,7 +16,6 @@ interface YouTubeSearchSectionProps {
   loadingMore?: boolean;
   error?: string;
   castingTargetKey?: string | null;
-  onCastYouTube: (item: CatalogYouTubeItem) => void;
   onOpenYouTubeOptions: (item: CatalogYouTubeItem) => void;
   onLoadMore?: () => void;
 }
@@ -75,7 +67,6 @@ export function YouTubeSearchSection({
   loadingMore = false,
   error,
   castingTargetKey,
-  onCastYouTube,
   onOpenYouTubeOptions,
   onLoadMore,
 }: YouTubeSearchSectionProps) {
@@ -110,34 +101,19 @@ export function YouTubeSearchSection({
           </div>
 
           {items.length > 0 ? (
-            <div className="inline-flex items-center gap-1 rounded-lg border border-border bg-muted/50 p-1 lg:p-0.5">
-              <button
-                type="button"
-                onClick={() => setOnlyLong(false)}
-                className={cn(
-                  "cursor-pointer rounded-md font-medium transition-colors",
-                  isTouch ? "min-h-9 px-3 py-1 text-xs" : "min-h-7 px-2 py-0.5 text-[11px]",
-                  !onlyLong
-                    ? "bg-card text-foreground shadow-2xs"
-                    : "text-muted-foreground hover:text-foreground"
-                )}
-              >
-                全部
-              </button>
-              <button
-                type="button"
-                onClick={() => setOnlyLong(true)}
-                className={cn(
-                  "cursor-pointer rounded-md font-medium tabular-nums transition-colors",
-                  isTouch ? "min-h-9 px-3 py-1 text-xs" : "min-h-7 px-2 py-0.5 text-[11px]",
-                  onlyLong
-                    ? "bg-card text-foreground shadow-2xs"
-                    : "text-muted-foreground hover:text-foreground"
-                )}
-              >
-                长视频 (≥20分钟){longCount > 0 ? ` · ${longCount}` : ""}
-              </button>
-            </div>
+            <SegmentedTabs
+              value={onlyLong ? "long" : "all"}
+              onValueChange={(next) => setOnlyLong(next === "long")}
+              ariaLabel="YouTube 视频时长筛选"
+              itemClassName="tabular-nums"
+              items={[
+                { value: "all", label: "全部" },
+                {
+                  value: "long",
+                  label: `长视频 (≥20分钟)${longCount > 0 ? ` · ${longCount}` : ""}`,
+                },
+              ]}
+            />
           ) : null}
         </div>
 
@@ -148,7 +124,6 @@ export function YouTubeSearchSection({
               const isCasting = castingTargetKey === itemKey;
               const duration = formatYouTubeDuration(item.duration_sec);
               const views = formatViewCount(item.view_count);
-              const iconBtnClass = cn("rounded-full", isTouch ? "size-8" : "size-7");
               return (
                 <div
                   key={itemKey}
@@ -161,9 +136,9 @@ export function YouTubeSearchSection({
                 >
                   <button
                     type="button"
-                    disabled={isCasting}
-                    onClick={() => onCastYouTube(item)}
-                    className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left disabled:cursor-wait"
+                    onClick={() => onOpenYouTubeOptions(item)}
+                    className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left"
+                    aria-label={`查看 ${item.title} 详情`}
                   >
                     <div className="relative aspect-video w-32 shrink-0 overflow-hidden rounded-lg border border-border/60 bg-muted sm:w-36">
                       <YouTubeThumb src={item.thumbnail_url} title={item.title} />
@@ -190,43 +165,10 @@ export function YouTubeSearchSection({
                         {item.title}
                       </p>
                       <p className="truncate text-[11px] text-muted-foreground">
-                        {[item.channel, views].filter(Boolean).join(" · ") || "点击直接投屏"}
+                        {[item.channel, views].filter(Boolean).join(" · ") || "点击查看详情"}
                       </p>
                     </div>
                   </button>
-
-                  <div className="flex shrink-0 items-center gap-0.5">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      className={cn(
-                        iconBtnClass,
-                        "text-muted-foreground hover:text-foreground"
-                      )}
-                      onClick={() => onOpenYouTubeOptions(item)}
-                      title="画质与跳过恰饭选项"
-                      aria-label={`设置 ${item.title} 的投屏画质`}
-                    >
-                      <SlidersHorizontal className="size-3.5" />
-                    </Button>
-                    <Button
-                      type="button"
-                      size="icon-sm"
-                      variant="secondary"
-                      className={cn(iconBtnClass, "hover:bg-primary hover:text-primary-foreground")}
-                      disabled={isCasting}
-                      onClick={() => onCastYouTube(item)}
-                      title="投屏"
-                      aria-label={`投屏 ${item.title}`}
-                    >
-                      {isCasting ? (
-                        <Loader2 className="size-3.5 animate-spin" />
-                      ) : (
-                        <Cast className="size-3.5" />
-                      )}
-                    </Button>
-                  </div>
                 </div>
               );
             })}

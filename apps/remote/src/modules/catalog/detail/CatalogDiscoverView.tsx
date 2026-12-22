@@ -3,6 +3,7 @@ import type {
   CatalogConnectivityResponse,
   CatalogEpisodeItem,
   CatalogFeedKind,
+  CatalogResolveMode,
   CatalogYouTubeItem,
   HistoryItem,
   PlaybackCatalogContext,
@@ -33,7 +34,7 @@ interface CatalogDiscoverViewProps {
   onSelectFeed: (feed: CatalogFeedKind) => void;
   onGoToFeedPage: (page: number) => void;
   onSelectSearchTab: (tab: SearchSourceTab) => void;
-  onOpenDetail: (card: CatalogCard) => void;
+  onOpenDetail: (card: CatalogCard, mode?: CatalogResolveMode) => void;
   onBack: () => void;
   onBackToFeed: () => void;
   onRefreshHistory: () => void;
@@ -43,7 +44,6 @@ interface CatalogDiscoverViewProps {
   onResumed: (status: PlaybackStatus) => void;
   onDetailMagnetCastSuccess: (status: PlaybackStatus) => void;
   onCastOnline: (card: CatalogCard) => void;
-  onCastYouTube: (item: CatalogYouTubeItem) => void;
   onOpenYouTubeOptions: (item: CatalogYouTubeItem) => void;
   onPlayEpisode: (
     episode: CatalogEpisodeItem,
@@ -84,7 +84,6 @@ export function CatalogDiscoverView({
   onResumed,
   onDetailMagnetCastSuccess,
   onCastOnline,
-  onCastYouTube,
   onOpenYouTubeOptions,
   onPlayEpisode,
   onRequireTorrServer,
@@ -98,6 +97,7 @@ export function CatalogDiscoverView({
       <CatalogDetailPanel
         key={catalog.detailSeed?.id ?? route.detailUrl ?? route.title}
         seed={catalog.detailSeed}
+        resolveMode={route.mode ?? "aggregate"}
         loading={catalog.detailLoading}
         detail={catalog.detailResult}
         error={catalog.detailError}
@@ -137,10 +137,8 @@ export function CatalogDiscoverView({
         castingTargetKey={castingTargetKey}
         onSelectTab={onSelectSearchTab}
         onBackToFeed={onBackToFeed}
-        onSelectItem={onOpenDetail}
-        onPrefetchItem={catalog.prefetchDetail}
-        onCastOnline={onCastOnline}
-        onCastYouTube={onCastYouTube}
+        onSelectItem={(card) => onOpenDetail(card, "source_only")}
+        onPrefetchItem={(card) => catalog.prefetchDetail(card, "source_only")}
         onOpenYouTubeOptions={onOpenYouTubeOptions}
         onLoadMoreYouTube={() => void catalog.loadMoreYouTube()}
       />
@@ -172,8 +170,8 @@ export function CatalogDiscoverView({
         onSelectFeed={onSelectFeed}
         onRefresh={catalog.refreshActiveFeed}
         onGoToPage={onGoToFeedPage}
-        onSelectItem={onOpenDetail}
-        onPrefetchItem={catalog.prefetchDetail}
+        onSelectItem={(card) => onOpenDetail(card, "aggregate")}
+        onPrefetchItem={(card) => catalog.prefetchDetail(card, "aggregate")}
         onOpenSettings={onOpenSettings}
       />
     </div>

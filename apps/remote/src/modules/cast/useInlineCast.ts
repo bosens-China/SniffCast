@@ -35,6 +35,7 @@ interface PendingSniffCast {
   posterUrl: string;
   sourceUrl: string;
   dispatched: boolean;
+  startPosition?: number;
   onCastComplete?: (nextStatus: PlaybackStatus) => void;
 }
 
@@ -156,6 +157,7 @@ export function useInlineCast({
       url: string;
       title: string;
       posterUrl?: string;
+      startPosition?: number;
       onCastComplete?: (nextStatus: PlaybackStatus) => void;
     }) => {
       if (!hasSelectedDevice) {
@@ -201,6 +203,7 @@ export function useInlineCast({
         posterUrl: params.posterUrl || "",
         sourceUrl: params.url,
         dispatched: false,
+        startPosition: params.startPosition,
         onCastComplete: params.onCastComplete,
       };
       setTask((prev) =>
@@ -217,14 +220,10 @@ export function useInlineCast({
   );
 
   const castOnlineCard = useCallback(
-    (card: CatalogCard, onCastComplete?: (nextStatus: PlaybackStatus) => void) => {
+    (card: CatalogCard, onCastComplete?: (nextStatus: PlaybackStatus) => void, startPosition?: number) => {
       void startAutoSniffCast({
-        kind: "online",
-        targetKey: card.detail_url,
-        url: card.detail_url,
-        title: card.title,
-        posterUrl: card.poster_url || undefined,
-        onCastComplete,
+        kind: "online", targetKey: card.detail_url, url: card.detail_url,
+        title: card.title, posterUrl: card.poster_url || undefined, startPosition, onCastComplete,
       });
     },
     [startAutoSniffCast]
@@ -347,6 +346,9 @@ export function useInlineCast({
           title: pending.title || best.title,
           poster_url:
             pending.posterUrl || activeJob.video_summary?.posterUrl || undefined,
+          ...(pending.startPosition && pending.startPosition > 0
+            ? { start_position: pending.startPosition }
+            : {}),
         })
         .then((nextStatus) => {
           if (seqRef.current !== pending.seq) return;

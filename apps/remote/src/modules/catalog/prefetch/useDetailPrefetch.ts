@@ -2,6 +2,7 @@ import { type RefObject, useCallback, useEffect, useRef } from "react";
 import type {
   CatalogCard,
   CatalogDetailResponse,
+  CatalogResolveMode,
   CatalogSearchResponse,
 } from "@sniffcast/shared";
 import { remoteApi } from "@/modules/hooks/client";
@@ -40,7 +41,7 @@ export function useDetailPrefetch({
   const inflightRef = useRef<Map<string, Promise<CatalogDetailResponse>>>(
     new Map()
   );
-  const queueRef = useRef<CatalogCard[]>([]);
+  const queueRef = useRef<Array<{ card: CatalogCard; mode: CatalogResolveMode }>>([]);
   const queuedKeysRef = useRef<Set<string>>(new Set());
   const activeCountRef = useRef(0);
   const epochRef = useRef(0);
@@ -72,6 +73,7 @@ export function useDetailPrefetch({
                 year: seed.year,
                 rating: seed.rating,
                 poster_url: seed.poster_url,
+                ...(detailRoute.mode === "source_only" ? { mode: "source_only" as const } : {}),
               }
             : {
                 title: seed.title,
@@ -80,6 +82,7 @@ export function useDetailPrefetch({
                 year: seed.year,
                 rating: seed.rating,
                 poster_url: seed.poster_url,
+                ...(detailRoute.mode === "source_only" ? { mode: "source_only" as const } : {}),
               }
         )
         .then((res) => {
@@ -110,9 +113,9 @@ export function useDetailPrefetch({
       activeCountRef.current < MAX_PREFETCH_CONCURRENCY &&
       queueRef.current.length > 0
     ) {
-      const card = queueRef.current.shift();
-      if (!card) break;
-      const detailRoute = detailCardToRoute(card);
+      const entry = queueRef.current.shift();
+      if (!entry) break;
+      const detailRoute = detailCardToRoute(entry.card, entry.mode);
       const cacheKey = getDetailRouteKey(detailRoute);
       queuedKeysRef.current.delete(cacheKey);
 
@@ -142,9 +145,9 @@ export function useDetailPrefetch({
   }, [drainQueue]);
 
   const enqueueCards = useCallback(
-    (cards: CatalogCard[], priority = false) => {
+    (cards: CatalogCard[], mode: CatalogResolveMode = "aggregate", priority = false) => {
       for (const card of cards) {
-        const detailRoute = detailCardToRoute(card);
+        const detailRoute = detailCardToRoute(card, mode);
         const cacheKey = getDetailRouteKey(detailRoute);
         if (
           (!detailRoute.title && !detailRoute.detailUrl) ||
@@ -156,9 +159,9 @@ export function useDetailPrefetch({
         }
         queuedKeysRef.current.add(cacheKey);
         if (priority) {
-          queueRef.current.unshift(card);
+          queueRef.current.unshift({ card, mode });
         } else {
-          queueRef.current.push(card);
+          queueRef.current.push({ card, mode });
         }
       }
       drainQueue();
@@ -167,8 +170,8 @@ export function useDetailPrefetch({
   );
 
   const prefetchDetail = useCallback(
-    (card: CatalogCard) => {
-      enqueueCards([card], true);
+    (card: CatalogCard, mode: CatalogResolveMode = "aggregate") => {
+      enqueueCards([card], mode, true);
     },
     [enqueueCards]
   );
@@ -186,14 +189,14 @@ export function useDetailPrefetch({
         MAX_SEARCH_ONLINE_PREFETCH
       );
       const magnetBatch = res.magnet_items.slice(0, MAX_SEARCH_MAGNET_PREFETCH);
-      enqueueCards([...onlineBatch, ...magnetBatch], false);
+      enqueueCards([...onlineBatch, ...magnetBatch], "source_only", false);
     },
     [enqueueCards]
   );
 
   const prefetchFeedItems = useCallback(
     (items: CatalogCard[]) => {
-      enqueueCards(items.slice(0, MAX_FEED_PREFETCH), false);
+      enqueueCards(items.slice(0, MAX_FEED_PREFETCH), "aggregate", false);
     },
     [enqueueCards]
   );

@@ -3,6 +3,7 @@ import { useLocation, useNavigate, useNavigationType } from "react-router";
 import type {
   CatalogCard,
   CatalogFeedKind,
+  CatalogResolveMode,
   PlaybackCatalogContext,
 } from "@sniffcast/shared";
 import type { RemoteSection } from "@/modules/layout/types";
@@ -198,7 +199,8 @@ export function useRemoteRouter() {
   );
 
   const openDetail = useCallback(
-    (card: CatalogCard) => navigate(detailCardToRoute(card)),
+    (card: CatalogCard, mode: CatalogResolveMode = "aggregate") =>
+      navigate(detailCardToRoute(card, mode)),
     [navigate]
   );
 

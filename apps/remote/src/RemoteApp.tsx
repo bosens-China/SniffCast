@@ -28,7 +28,7 @@ import { useHostPower } from "@/modules/power/useHostPower";
 import { RemotePlaybackLayer } from "@/modules/pwa/RemotePlaybackLayer";
 import { useRemotePwa } from "@/modules/pwa/useRemotePwa";
 import { RemoteRoutesView } from "@/modules/routing/RemoteRoutesView";
-import { getRouteSection, type SearchSourceTab } from "@/modules/routing/routes";
+import { getRouteSection, youtubeItemToDetailRoute, type SearchSourceTab } from "@/modules/routing/routes";
 import { usePlaybackRouteSync } from "@/modules/routing/usePlaybackRouteSync";
 import { useRemoteRouter } from "@/modules/routing/useRemoteRouter";
 import { useSearchHistory } from "@/modules/search/useSearchHistory";
@@ -58,7 +58,6 @@ export function RemoteApp() {
   const [devicesOpen, setDevicesOpen] = useState(false);
   const [capsOpen, setCapsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [ytOptionsItem, setYtOptionsItem] = useState<CatalogYouTubeItem | null>(null);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [prevRouteName, setPrevRouteName] = useState(route.name);
   if (route.name !== prevRouteName) {
@@ -159,16 +158,12 @@ export function RemoteApp() {
           ...(idx >= 0 ? { episode_index: idx } : {}),
         }).catch(() => {});
       })();
-    });
+    }, payload.startPosition);
   }, [inlineCast]);
 
-  const handleOpenYouTubeInSniff = useCallback((item: CatalogYouTubeItem) => {
-    inlineCast.dismissTask();
-    setPreferredTitle(item.title);
-    setPreferredPoster(item.thumbnail_url || "");
-    navigate({ name: "sniff" });
-    void gateway.startSniff(item.url);
-  }, [gateway, inlineCast, navigate]);
+  const handleOpenYouTubeDetail = useCallback((item: CatalogYouTubeItem) => {
+    navigate(youtubeItemToDetailRoute(item));
+  }, [navigate]);
 
   const handleStartDirectSniff = useCallback((url: string, forceBrowser?: boolean) => {
     inlineCast.dismissTask();
@@ -245,7 +240,7 @@ export function RemoteApp() {
 
   const powerBadgeText = power.pending ? formatCountdown(power.remainingSeconds) : undefined;
   const syncedQuery = route.name === "search" ? route.query : "";
-  const showDetailHomeShortcut = route.name === "detail" && router.previousRoute?.name !== "home";
+  const showDetailHomeShortcut = (route.name === "detail" || route.name === "youtube") && router.previousRoute?.name !== "home";
   const handleOpenActiveDetail = playbackSync.activeContext
     ? () => { if (playbackSync.activeContext) openCatalogContext(playbackSync.activeContext); }
     : undefined;
@@ -339,7 +334,7 @@ export function RemoteApp() {
             onCastSuccess={handleCastSuccess}
             onDetailMagnetCastSuccess={handleDetailMagnetCastSuccess}
             onCastOnline={handleCastOnlineCard}
-            onOpenYouTubeOptions={setYtOptionsItem}
+            onOpenYouTubeOptions={handleOpenYouTubeDetail}
             onPlayEpisode={handlePlayEpisode}
             onOpenInlineSniff={handleOpenInlineSniff}
             onCompleteInlineAuth={handleCompleteInlineAuth}
@@ -376,10 +371,6 @@ export function RemoteApp() {
         gateway={gateway}
         power={power}
         torrGate={torrGate}
-        ytOptionsItem={ytOptionsItem}
-        onCloseYtOptions={() => setYtOptionsItem(null)}
-        onCastYouTubeWithOptions={(item, opts) => void inlineCast.castYouTubeDirect(item, opts)}
-        onOpenYouTubeInSniff={handleOpenYouTubeInSniff}
         devicesOpen={devicesOpen}
         onDevicesOpenChange={setDevicesOpen}
         capsOpen={capsOpen}

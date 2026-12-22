@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { Button } from "@sniffcast/ui/button";
 import { Card, CardContent } from "@sniffcast/ui/card";
+import { SegmentedTabs } from "@sniffcast/ui/tabs";
 import { cn } from "@sniffcast/ui/utils";
 
 interface CatalogPosterWallProps {
@@ -123,7 +124,7 @@ function PosterCard({
           {card.title}
         </p>
         <p className="truncate text-[10px] text-muted-foreground">
-          {[card.year, card.source === "4kvm" ? "在线" : "豆瓣高分"]
+          {[card.year, card.source === "4kvm" ? "4k影视" : "磁力熊"]
             .filter(Boolean)
             .join(" · ")}
         </p>
@@ -131,6 +132,15 @@ function PosterCard({
     </button>
   );
 }
+
+const FEED_TABS: Array<{ id: CatalogFeedKind; label: string; icon: "star" | "flame" }> = [
+  { id: "douban_top250", label: "豆瓣 Top250", icon: "star" },
+  { id: "imdb_top250", label: "IMDB Top250", icon: "star" },
+  { id: "monthly_hot", label: "月度排行", icon: "flame" },
+  { id: "hot", label: "热门", icon: "flame" },
+  { id: "latest_movies", label: "最新电影", icon: "flame" },
+  { id: "latest_tv", label: "最近剧集", icon: "flame" },
+];
 
 export function CatalogPosterWall({
   activeFeed,
@@ -167,88 +177,35 @@ export function CatalogPosterWall({
   return (
     <section className="flex flex-col gap-3">
       <div className="flex items-center justify-between gap-2">
-        <div
-          role="tablist"
-          aria-label="影片推荐榜单"
-          className="inline-flex items-center gap-1 rounded-lg border border-border bg-muted/50 p-0.5"
+        <SegmentedTabs
+          value={activeFeed}
+          onValueChange={handleFeedSelect}
+          ariaLabel="影片推荐榜单"
+          items={FEED_TABS.map((tab) => {
+            const Icon = tab.icon === "star" ? Star : Flame;
+            return {
+              value: tab.id,
+              label: (
+                <>
+                  <Icon className="size-3.5" />
+                  {tab.label}
+                </>
+              ),
+            };
+          })}
+        />
+
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="h-9 shrink-0 gap-1 px-2.5 text-xs text-muted-foreground sm:h-8"
+          disabled={loading}
+          onClick={onRefresh}
         >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeFeed === "douban_top250"}
-            onClick={() => handleFeedSelect("douban_top250")}
-            className={cn(
-              "inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
-              activeFeed === "douban_top250"
-                ? "bg-card text-foreground shadow-2xs"
-                : "text-muted-foreground hover:text-foreground"
-            )}
-          >
-            <Star className="size-3.5" />
-            豆瓣高分
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeFeed === "hot"}
-            onClick={() => handleFeedSelect("hot")}
-            className={cn(
-              "inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
-              activeFeed === "hot"
-                ? "bg-card text-foreground shadow-2xs"
-                : "text-muted-foreground hover:text-foreground"
-            )}
-          >
-            <Flame className="size-3.5" />
-            近期热播
-          </button>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          {showPagination ? (
-            <div className="hidden items-center gap-0.5 rounded-lg border border-border bg-muted/40 p-0.5 sm:inline-flex">
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                className="size-6"
-                disabled={page <= 1 || loading}
-                onClick={() => handlePageChange(page - 1)}
-                aria-label="上一页"
-                title="上一页"
-              >
-                <ChevronLeft className="size-3.5" />
-              </Button>
-              <span className="px-1.5 text-[11px] font-medium text-muted-foreground tabular-nums">
-                {page} / {effectiveTotalPages} 页
-              </span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                className="size-6"
-                disabled={!canGoNext}
-                onClick={() => handlePageChange(page + 1)}
-                aria-label="下一页"
-                title="下一页"
-              >
-                <ChevronRight className="size-3.5" />
-              </Button>
-            </div>
-          ) : null}
-
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-7 gap-1 px-2 text-xs text-muted-foreground"
-            disabled={loading}
-            onClick={onRefresh}
-          >
-            <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
-            刷新
-          </Button>
-        </div>
+          <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
+          刷新
+        </Button>
       </div>
 
       {error && items.length > 0 ? (

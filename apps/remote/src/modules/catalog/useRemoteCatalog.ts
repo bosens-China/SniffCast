@@ -22,6 +22,14 @@ import {
 } from "./helpers";
 import { useDetailPrefetch } from "./prefetch/useDetailPrefetch";
 
+const createFeedBuckets = (): Record<CatalogFeedKind, FeedBucketState> => ({
+  douban_top250: createEmptyFeedBucket(), imdb_top250: createEmptyFeedBucket(), monthly_hot: createEmptyFeedBucket(),
+  hot: createEmptyFeedBucket(), latest_movies: createEmptyFeedBucket(), latest_tv: createEmptyFeedBucket(),
+});
+const createFeedSeqs = (): Record<CatalogFeedKind, number> => ({
+  douban_top250: 0, imdb_top250: 0, monthly_hot: 0, hot: 0, latest_movies: 0, latest_tv: 0,
+});
+
 export function useRemoteCatalog(
   route: RemoteRoute,
   showToast: (message: string, isError?: boolean) => void,
@@ -31,10 +39,7 @@ export function useRemoteCatalog(
   const [activeFeed, setActiveFeed] = useState<CatalogFeedKind>(
     route.name === "home" ? route.feed : "douban_top250"
   );
-  const [feeds, setFeeds] = useState<Record<CatalogFeedKind, FeedBucketState>>({
-    douban_top250: createEmptyFeedBucket(),
-    hot: createEmptyFeedBucket(),
-  });
+  const [feeds, setFeeds] = useState<Record<CatalogFeedKind, FeedBucketState>>(createFeedBuckets);
   const [torrserverAvailable, setTorrserverAvailable] = useState<boolean | null>(null);
 
   const [searchQuery, setSearchQuery] = useState(route.name === "search" ? route.query : "");
@@ -55,7 +60,7 @@ export function useRemoteCatalog(
   const searchCacheRef = useRef<Map<string, CachedSearchEntry>>(new Map());
   const detailCacheRef = useRef<Map<string, CatalogDetailResponse>>(new Map());
   const activeDetailKeyRef = useRef<string>("");
-  const feedSeqRef = useRef<Record<CatalogFeedKind, number>>({ douban_top250: 0, hot: 0 });
+  const feedSeqRef = useRef<Record<CatalogFeedKind, number>>(createFeedSeqs());
   const searchSeqRef = useRef(0);
   const ytMoreSeqRef = useRef(0);
   const detailSeqRef = useRef(0);
@@ -339,8 +344,9 @@ export function useRemoteCatalog(
   );
 
   const refreshAfterConfigSave = useCallback(() => {
-    feedSeqRef.current.douban_top250 += 1;
-    feedSeqRef.current.hot += 1;
+    for (const key of Object.keys(feedSeqRef.current) as CatalogFeedKind[]) {
+      feedSeqRef.current[key] += 1;
+    }
     searchSeqRef.current += 1;
     ytMoreSeqRef.current += 1;
     detailSeqRef.current += 1;
@@ -348,7 +354,7 @@ export function useRemoteCatalog(
     searchCacheRef.current.clear();
     detailCacheRef.current.clear();
     clearPrefetch();
-    setFeeds({ douban_top250: createEmptyFeedBucket(), hot: createEmptyFeedBucket() });
+    setFeeds(createFeedBuckets());
     setSearchResult(null);
     setSearchError(null);
     setYoutubeHasMore(false);

@@ -26,6 +26,7 @@ export interface ResumeOnlineHistoryPayload {
   url: string;
   title: string;
   posterUrl?: string;
+  startPosition?: number;
   catalogContext?: PlaybackCatalogContext | null;
 }
 
@@ -127,7 +128,13 @@ export function HistoryList({
   const handleResume = async (item: HistoryItem) => {
     const plan = resolveHistoryResumePlan(item);
     if (plan.kind === "online" && onResumeOnline) {
-      onResumeOnline({ url: plan.url, title: plan.title, posterUrl: plan.posterUrl, catalogContext: plan.catalogContext });
+      onResumeOnline({
+        url: plan.url,
+        title: plan.title,
+        posterUrl: plan.posterUrl,
+        startPosition: item.position || 0,
+        catalogContext: plan.catalogContext,
+      });
       return;
     }
 
@@ -139,12 +146,13 @@ export function HistoryList({
       } else if (plan.kind === "youtube") {
         status = await remoteApi.castYouTube({
           url: plan.url, title: plan.title, poster_url: plan.posterUrl ?? null,
-          quality: "best", sponsorblock: true,
+          quality: "best", sponsorblock: true, start_position: item.position || 0,
         });
       } else if (plan.kind === "magnet") {
         status = await remoteApi.castMagnet({
           magnet_uri: plan.magnetUri, title: plan.title, file_index: plan.fileIndex,
           subtitle_mode: plan.subtitleMode, poster_url: plan.posterUrl ?? null,
+          start_position: item.position || 0,
         });
       } else {
         status = await remoteApi.castDirect({
