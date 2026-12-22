@@ -76,7 +76,8 @@ class SchedulerTests(unittest.TestCase):
         self.assertTrue(status.installed)
         self.assertEqual(status.state, "Ready")
         self.assertTrue(status.enabled)
-        reg_env = calls[1][1]
+        reg_script, reg_env = calls[1]
+        self.assertIn("$settings.Priority = 4", reg_script)
         self.assertEqual(reg_env["SNIFFCAST_TASK_NAME"], TASK_NAME)
         self.assertEqual(reg_env["SNIFFCAST_TASK_ARGS"], DAEMON_MODULE_ARGS)
         self.assertTrue(reg_env["SNIFFCAST_TASK_EXEC"].startswith('"'))

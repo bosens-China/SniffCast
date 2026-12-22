@@ -144,6 +144,7 @@ def install_scheduled_task(
         "  -RestartCount 3 "
         "  -RestartInterval (New-TimeSpan -Minutes 1) "
         "  -MultipleInstances IgnoreNew; "
+        "$settings.Priority = 4; "
         "Register-ScheduledTask "
         "  -TaskName $env:SNIFFCAST_TASK_NAME "
         "  -Description 'SniffCast 本地流媒体投屏网关与网页遥控台后台守护服务' "
