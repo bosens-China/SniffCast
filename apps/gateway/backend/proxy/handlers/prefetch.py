@@ -17,6 +17,7 @@ from fastapi.responses import Response
 
 from backend.core.http import DLNA_CONTENT_FEATURES, bytes_response, pick_media_type
 from backend.network.system_proxy import is_local_or_lan_url
+from backend.proxy.handlers.ts_unwrap import unwrap_disguised_ts_bytes
 from backend.proxy.models import (
     CACHED_SEGMENT_TTL_SEC,
     MAX_CACHED_SEGMENT_SINGLE_BYTES,
@@ -131,8 +132,14 @@ class ProxyPrefetchMixin:
 
         if total == 0:
             return None
+        data, ct, prefix_len = unwrap_disguised_ts_bytes(b"".join(chunks), ct)
+        sub = session.get_sub(sub_id)
+        if sub is not None:
+            sub.ts_prefix_len = prefix_len
+        if prefix_len > 0:
+            session.has_disguised_image_ts = True
         entry = CachedSegment(
-            data=b"".join(chunks),
+            data=data,
             content_type=ct,
             extra_headers={h: v for h in ("ETag", "Last-Modified") if (v := resp.headers.get(h))},
         )

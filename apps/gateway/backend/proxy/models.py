@@ -260,6 +260,7 @@ class SubResource:
     url: str
     is_playlist: bool = False
     created_at: float = field(default_factory=time.time)
+    ts_prefix_len: int | None = None
 
 
 @dataclass
@@ -279,6 +280,7 @@ class StreamSession:
     cached_manifest_url: str = ""
     cached_manifest_at: float = 0.0
     proxy_url: str | None = None
+    has_disguised_image_ts: bool = False
     sub_resources: dict[str, SubResource] = field(default_factory=dict)
     url_to_sub_id: dict[str, str] = field(default_factory=dict)
     next_segments: dict[str, tuple[str, ...]] = field(default_factory=dict)
