@@ -145,7 +145,7 @@ export function collectMagnetsFromPage(
 function createMagnetCastButton(parsed: MagnetCandidate): HTMLSpanElement {
   const host = document.createElement("span");
   host.setAttribute(BTN_ATTR, parsed.infoHash);
-  const shadow = host.attachShadow({ mode: "open" });
+  const shadow = host.attachShadow({ mode: "closed" });
   const sheet = getMagnetShadowSheet();
   if (sheet && "adoptedStyleSheets" in shadow) {
     shadow.adoptedStyleSheets = [sheet];
@@ -167,6 +167,7 @@ function createMagnetCastButton(parsed: MagnetCandidate): HTMLSpanElement {
   };
 
   btn.addEventListener("click", (ev) => {
+    if (!ev.isTrusted) return;
     ev.preventDefault();
     ev.stopPropagation();
     btn.textContent = "⚡ 推送中...";
@@ -183,30 +184,35 @@ function createMagnetCastButton(parsed: MagnetCandidate): HTMLSpanElement {
   return host;
 }
 
-export function injectMagnetButtons(): void {
-  const selector = [
-    'a[href^="magnet:" i]',
-    "[data-magnet]",
-    "[data-clipboard-text]",
-  ].join(", ");
+const MAGNET_INJECT_SELECTOR = [
+  'a[href^="magnet:" i]',
+  "[data-magnet]",
+  '[data-clipboard-text^="magnet:" i]',
+].join(", ");
 
-  const candidates = document.querySelectorAll(selector);
-  candidates.forEach((el) => {
-    if (el.getAttribute(INJECTED_ATTR) === "1") return;
-    if (el.hasAttribute(BTN_ATTR)) return;
-    if (el.parentElement?.closest(`[${INJECTED_ATTR}="1"]`)) return;
-    if (el.nextElementSibling?.hasAttribute(BTN_ATTR)) {
-      el.setAttribute(INJECTED_ATTR, "1");
-      return;
-    }
-
-    const uri = getElementMagnetUri(el);
-    if (!uri) return;
-    const parsed = parseMagnetFromElement(el, uri);
-    if (!parsed) return;
-
+function injectMagnetCandidate(el: Element): void {
+  if (el.getAttribute(INJECTED_ATTR) === "1") return;
+  if (el.hasAttribute(BTN_ATTR)) return;
+  if (el.parentElement?.closest(`[${INJECTED_ATTR}="1"]`)) return;
+  if (el.nextElementSibling?.hasAttribute(BTN_ATTR)) {
     el.setAttribute(INJECTED_ATTR, "1");
-    const btnHost = createMagnetCastButton(parsed);
-    el.insertAdjacentElement("afterend", btnHost);
-  });
+    return;
+  }
+
+  const uri = getElementMagnetUri(el);
+  if (!uri) return;
+  const parsed = parseMagnetFromElement(el, uri);
+  if (!parsed) return;
+
+  el.setAttribute(INJECTED_ATTR, "1");
+  const btnHost = createMagnetCastButton(parsed);
+  el.insertAdjacentElement("afterend", btnHost);
+}
+
+export function injectMagnetButtons(root: ParentNode = document): void {
+  if (root instanceof Element && root.matches(MAGNET_INJECT_SELECTOR)) {
+    injectMagnetCandidate(root);
+  }
+  const candidates = root.querySelectorAll(MAGNET_INJECT_SELECTOR);
+  candidates.forEach(injectMagnetCandidate);
 }

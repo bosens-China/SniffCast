@@ -31,7 +31,10 @@ async function fetchTextWithTimeout(
   }
 }
 
-export async function inspectHlsPlaylist(url: string): Promise<{
+export async function inspectHlsPlaylist(
+  url: string,
+  timeoutMs?: number
+): Promise<{
   dropAsAd: boolean;
   durationSec?: number;
   resolution?: string;
@@ -41,7 +44,8 @@ export async function inspectHlsPlaylist(url: string): Promise<{
   manifestText?: string;
   manifest?: M3u8ManifestInfo;
 }> {
-  const text = await fetchTextWithTimeout(url);
+  const deadline = typeof timeoutMs === "number" ? Date.now() + timeoutMs : null;
+  const text = await fetchTextWithTimeout(url, timeoutMs ?? M3U8_FETCH_TIMEOUT_MS);
   if (!text) {
     return {
       dropAsAd: false,
@@ -81,10 +85,14 @@ export async function inspectHlsPlaylist(url: string): Promise<{
   let durationSec: number | undefined;
   const bestVariantUrl = manifest.bestVariant?.url;
   if (bestVariantUrl && bestVariantUrl !== url) {
-    const variantText = await fetchTextWithTimeout(
-      bestVariantUrl,
-      M3U8_VARIANT_FETCH_TIMEOUT_MS
-    );
+    const remainingBudget =
+      deadline !== null
+        ? Math.min(M3U8_VARIANT_FETCH_TIMEOUT_MS, deadline - Date.now())
+        : M3U8_VARIANT_FETCH_TIMEOUT_MS;
+    const variantText =
+      remainingBudget > 300
+        ? await fetchTextWithTimeout(bestVariantUrl, remainingBudget)
+        : null;
     if (variantText) {
       const variantManifest = parseM3u8Manifest(variantText, bestVariantUrl);
       if (variantManifest.kind === "media") {
@@ -124,6 +132,7 @@ export type SniffedMediaSeed = Omit<
   fallbackDurationSec?: number;
   fallbackResolution?: string;
   fallbackBlobHint?: string;
+  hlsTimeoutMs?: number;
 };
 
 /**
@@ -132,7 +141,13 @@ export type SniffedMediaSeed = Omit<
  * and returns `null` when the playlist is a <30s ad that must be dropped.
  */
 export async function buildSniffedMedia(seed: SniffedMediaSeed): Promise<SniffedMedia | null> {
-  const { fallbackDurationSec, fallbackResolution, fallbackBlobHint, ...base } = seed;
+  const {
+    fallbackDurationSec,
+    fallbackResolution,
+    fallbackBlobHint,
+    hlsTimeoutMs,
+    ...base
+  } = seed;
   const media: SniffedMedia = {
     ...base,
     durationSec: fallbackDurationSec,
@@ -140,7 +155,7 @@ export async function buildSniffedMedia(seed: SniffedMediaSeed): Promise<Sniffed
   };
 
   if (base.format === "hls") {
-    const hlsInfo = await inspectHlsPlaylist(base.url);
+    const hlsInfo = await inspectHlsPlaylist(base.url, hlsTimeoutMs);
     if (hlsInfo.dropAsAd) return null;
     media.durationSec = hlsInfo.durationSec ?? media.durationSec;
     media.resolution = hlsInfo.resolution || media.resolution;

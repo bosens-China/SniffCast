@@ -322,7 +322,7 @@ export function parseM3u8Manifest(
     const durationSec = Math.round(totalDuration * 100) / 100;
     const isLive = !hasEndList && playlistType !== "VOD";
     const isLikelyAd =
-      segmentCount > 0 && durationSec > 0 && durationSec < MIN_HLS_AD_DURATION_SEC;
+      !isLive && segmentCount > 0 && durationSec > 0 && durationSec < MIN_HLS_AD_DURATION_SEC;
     const mediaFingerprint = firstSegPath
       ? `media:${firstSegPath}|${segmentCount}|${Math.round(durationSec)}`
       : undefined;

@@ -238,3 +238,39 @@ test("parseM3u8Manifest: sums #EXTINF durations and flags <30s ad/bumper streams
   assert.equal(invalid.kind, "invalid");
   assert.equal(invalid.variants.length, 0);
 });
+
+test("parseM3u8Manifest: does NOT flag live sliding-window streams (<30s, no #EXT-X-ENDLIST) as ads", () => {
+  const liveWindow = [
+    "#EXTM3U",
+    "#EXT-X-VERSION:3",
+    "#EXT-X-TARGETDURATION:4",
+    "#EXT-X-MEDIA-SEQUENCE:1042",
+    "#EXTINF:4.0,",
+    "live_1042.ts",
+    "#EXTINF:4.0,",
+    "live_1043.ts",
+    "#EXTINF:4.0,",
+    "live_1044.ts",
+  ].join("\n");
+
+  const liveInfo = parseM3u8Manifest(liveWindow, "https://live.example.com/channel/index.m3u8");
+  assert.equal(liveInfo.kind, "media");
+  assert.equal(liveInfo.isLive, true);
+  assert.equal(liveInfo.durationSec, 12);
+  assert.equal(liveInfo.segmentCount, 3);
+  assert.equal(liveInfo.isLikelyAd, false);
+  assert.equal(formatM3u8Hint(liveInfo), "HLS 实时直播流");
+
+  // Explicit VOD playlist under 30s (even before ENDLIST) is still treated as ad/bumper
+  const shortVod = [
+    "#EXTM3U",
+    "#EXT-X-PLAYLIST-TYPE:VOD",
+    "#EXTINF:5.0,",
+    "bumper_1.ts",
+    "#EXTINF:5.0,",
+    "bumper_2.ts",
+  ].join("\n");
+  const vodInfo = parseM3u8Manifest(shortVod, "https://cdn.example.com/bumper.m3u8");
+  assert.equal(vodInfo.isLive, false);
+  assert.equal(vodInfo.isLikelyAd, true);
+});

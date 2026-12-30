@@ -127,14 +127,28 @@ export default defineContentScript({
     window.addEventListener("popstate", onRouteEvent);
     window.addEventListener("hashchange", onRouteEvent);
 
-    const observer = new MutationObserver(() => {
+    const pendingRoots = new Set<Element>();
+    const observer = new MutationObserver((mutations) => {
       if (window.location.href !== lastKnownUrl) {
         notifyRouteChangeIfNeeded(false);
       }
-      if (mutationTimer !== null) return;
+      for (const m of mutations) {
+        for (const node of m.addedNodes) {
+          if (node instanceof Element) {
+            pendingRoots.add(node);
+          }
+        }
+      }
+      if (pendingRoots.size === 0 || mutationTimer !== null) return;
       mutationTimer = window.setTimeout(() => {
         mutationTimer = null;
-        injectMagnetButtons();
+        const roots = Array.from(pendingRoots);
+        pendingRoots.clear();
+        for (const root of roots) {
+          if (root.isConnected) {
+            injectMagnetButtons(root);
+          }
+        }
       }, 200);
     });
 
@@ -212,6 +226,7 @@ export default defineContentScript({
 
     ctx.onInvalidated(() => {
       observer.disconnect();
+      pendingRoots.clear();
       if (mutationTimer !== null) {
         window.clearTimeout(mutationTimer);
         mutationTimer = null;

@@ -8,11 +8,13 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import {
+  MASTER_VARIANT_VALUE,
   formatBytes,
   formatDuration,
-  formatHeightLabel,
+  formatMediaBadgeLabel,
+  formatVariantLabel,
   getHostname,
-  type MediaVariant,
+  hasSeparateAudioRendition,
   type PlaybackStatus,
   type SniffedMedia,
 } from "@sniffcast/shared";
@@ -27,56 +29,7 @@ import {
   SelectValue,
 } from "@sniffcast/ui/select";
 
-export const MASTER_VARIANT_VALUE = "__master__";
-
-function formatBadgeLabel(item: SniffedMedia): string {
-  switch (item.format) {
-    case "hls":
-      return "HLS · m3u8";
-    case "mp4":
-      return "MP4";
-    case "mkv":
-      return "MKV";
-    case "flv":
-      return "FLV";
-    case "dash":
-      return "DASH";
-    default:
-      return "VIDEO";
-  }
-}
-
-export function hasSeparateAudioRendition(manifestText?: string): boolean {
-  if (!manifestText) return false;
-  return /#EXT-X-MEDIA:[^\r\n]*TYPE=AUDIO/i.test(manifestText);
-}
-
-function resolveVariantHeight(variant: MediaVariant): number | undefined {
-  if (typeof variant.height === "number" && variant.height > 0) {
-    return variant.height;
-  }
-  if (variant.resolution) {
-    const match = variant.resolution.match(/(\d+)\s*[xX×]\s*(\d+)/);
-    if (match) {
-      const h = Number(match[2]);
-      if (Number.isFinite(h) && h > 0) return h;
-    }
-  }
-  return undefined;
-}
-
-function formatVariantLabel(variant: MediaVariant, index: number): string {
-  const height = resolveVariantHeight(variant);
-  const tier = height ? formatHeightLabel(height) : "";
-
-  if (tier && variant.resolution) return `${tier} · ${variant.resolution}`;
-  if (variant.resolution) return variant.resolution;
-  if (tier) return tier;
-  if (variant.bandwidth && variant.bandwidth > 0) {
-    return `${(variant.bandwidth / 1_000_000).toFixed(1)} Mbps`;
-  }
-  return `清晰度 ${index + 1}`;
-}
+export { MASTER_VARIANT_VALUE, hasSeparateAudioRendition };
 
 export interface SniffMediaCardProps {
   item: SniffedMedia;
@@ -155,7 +108,7 @@ export function SniffMediaCard({
                 </Badge>
               ) : null}
               <Badge variant="secondary" className="px-1.5 py-0">
-                {formatBadgeLabel(item)}
+                {formatMediaBadgeLabel(item.format)}
               </Badge>
               {item.sourceKind === "blob_resolved" && (
                 <Badge variant="outline" className="px-1.5 py-0">

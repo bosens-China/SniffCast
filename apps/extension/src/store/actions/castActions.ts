@@ -7,6 +7,7 @@ import {
   type CastJobKind,
 } from "@sniffcast/shared";
 import { fetchYouTubeCookies } from "@/lib/runtime/bridge";
+import { ensureDeviceForCast } from "../deviceGate";
 import { gatewayClient } from "../storeHelpers";
 import type { AppState, StoreGet, StoreSet } from "../storeTypes";
 import { dispatchCast } from "./castDispatch";
@@ -31,45 +32,42 @@ export function createCastActions(
     ...createMagnetHistoryActions(set, get),
 
     async castSniffedMedia(item) {
-      const selectedDevice = get().selectedDevice;
-      if (!selectedDevice) {
-        get().showToast("请先在顶部扫描并连接电视", "error");
-        return;
-      }
-      const useProxy =
-        item.hasAntiLeech ||
-        item.format === "hls" ||
-        Boolean(item.manifestText);
-      const posterUrl = get().tabSnapshot?.videoSummary?.posterUrl || undefined;
-      const kind: CastJobKind = useProxy ? "proxy" : "direct";
-      const payload = useProxy
-        ? {
-            url: item.url,
-            title: item.title,
-            mime_type: item.mimeType,
-            headers: item.headers,
-            format: item.format,
-            manifest_text: item.manifestText,
-            poster_url: posterUrl,
-          }
-        : {
-            url: item.url,
-            title: item.title,
-            mime_type: item.mimeType,
-            poster_url: posterUrl,
-            source_type: item.isBlobBacked ? "sniff_blob" : "sniff_direct",
-          };
+      await ensureDeviceForCast(set, get, item.title, async () => {
+        const useProxy =
+          item.hasAntiLeech ||
+          item.format === "hls" ||
+          Boolean(item.manifestText);
+        const posterUrl = get().tabSnapshot?.videoSummary?.posterUrl || undefined;
+        const kind: CastJobKind = useProxy ? "proxy" : "direct";
+        const payload = useProxy
+          ? {
+              url: item.url,
+              title: item.title,
+              mime_type: item.mimeType,
+              headers: item.headers,
+              format: item.format,
+              manifest_text: item.manifestText,
+              poster_url: posterUrl,
+            }
+          : {
+              url: item.url,
+              title: item.title,
+              mime_type: item.mimeType,
+              poster_url: posterUrl,
+              source_type: item.isBlobBacked ? "sniff_blob" : "sniff_direct",
+            };
 
-      await dispatchCast(set, get, {
-        kind,
-        targetKey: item.id,
-        busyKey: item.id,
-        title: item.title,
-        stage: "正在解析并推送到电视...",
-        payload,
-        successMessage: `投屏成功 · ${item.title}`,
-        fallbackError: "未知错误",
-        loadingToast: null,
+        await dispatchCast(set, get, {
+          kind,
+          targetKey: item.id,
+          busyKey: item.id,
+          title: item.title,
+          stage: "正在解析并推送到电视...",
+          payload,
+          successMessage: `投屏成功 · ${item.title}`,
+          fallbackError: "未知错误",
+          loadingToast: null,
+        });
       });
     },
 
@@ -104,22 +102,19 @@ export function createCastActions(
     },
 
     async castYouTube(url, title, quality, sponsorblock) {
-      const selectedDevice = get().selectedDevice;
-      if (!selectedDevice) {
-        get().showToast("请先在顶部扫描并连接电视", "error");
-        return;
-      }
-      const parsedYt = parseYouTubeUrl(url, title);
-      await dispatchCast(set, get, {
-        kind: "youtube",
-        targetKey: parsedYt?.videoId || url,
-        busyKey: "youtube",
-        title,
-        stage: "正在解析并推送到电视...",
-        payload: { url, title, quality, sponsorblock },
-        successMessage: `投屏成功 · ${title}`,
-        fallbackError: "YouTube 投屏失败",
-        loadingToast: null,
+      await ensureDeviceForCast(set, get, title, async () => {
+        const parsedYt = parseYouTubeUrl(url, title);
+        await dispatchCast(set, get, {
+          kind: "youtube",
+          targetKey: parsedYt?.videoId || url,
+          busyKey: "youtube",
+          title,
+          stage: "正在解析并推送到电视...",
+          payload: { url, title, quality, sponsorblock },
+          successMessage: `投屏成功 · ${title}`,
+          fallbackError: "YouTube 投屏失败",
+          loadingToast: null,
+        });
       });
     },
 
@@ -154,27 +149,25 @@ export function createCastActions(
         return;
       }
 
-      if (!get().selectedDevice) {
-        get().showToast("请先在顶部扫描并连接电视", "error");
-        return;
-      }
       const isHls = kind === "hls";
       const displayTitle = title || trimmed;
 
-      await dispatchCast(set, get, {
-        kind: isHls ? "proxy" : "direct",
-        targetKey: trimmed,
-        busyKey: "manual_url",
-        title: displayTitle,
-        stage: "正在推送视频链接到电视...",
-        payload: isHls
-          ? { url: trimmed, title: title || undefined, headers: {}, format: "hls" }
-          : { url: trimmed, title: title || undefined },
-        successMessage: isHls ? "HLS 流已推送到电视" : "视频直链已推送到电视",
-        fallbackError: "投屏失败",
-        loadingToast: isHls
-          ? "正在解析 HLS 并推送到电视..."
-          : "正在推送视频直链到电视...",
+      await ensureDeviceForCast(set, get, displayTitle, async () => {
+        await dispatchCast(set, get, {
+          kind: isHls ? "proxy" : "direct",
+          targetKey: trimmed,
+          busyKey: "manual_url",
+          title: displayTitle,
+          stage: "正在推送视频链接到电视...",
+          payload: isHls
+            ? { url: trimmed, title: title || undefined, headers: {}, format: "hls" }
+            : { url: trimmed, title: title || undefined },
+          successMessage: isHls ? "HLS 流已推送到电视" : "视频直链已推送到电视",
+          fallbackError: "投屏失败",
+          loadingToast: isHls
+            ? "正在解析 HLS 并推送到电视..."
+            : "正在推送视频直链到电视...",
+        });
       });
     },
   };

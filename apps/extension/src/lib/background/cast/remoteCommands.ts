@@ -15,7 +15,7 @@ import type { OkResult, RemoteCommandResult } from "@/lib/runtime/messaging";
 import { getGatewayClient, youtubeCookiesFor } from "./castRunner";
 import {
   broadcastCastSessions,
-  bumpQualityRevision,
+  bumpSessionRevision,
   ensureRemotePoller,
   getActiveTabId,
   getRemoteSessions,
@@ -31,6 +31,7 @@ export async function handleRemoteCommand(
   command: RemoteCommandType,
   value?: number | boolean
 ): Promise<RemoteCommandResult> {
+  bumpSessionRevision();
   const resolvedTabId = tabId ?? (await getActiveTabId());
   let state = await getRemoteSessions();
   const session =
@@ -50,8 +51,10 @@ export async function handleRemoteCommand(
       value,
       deviceKeyToTarget(session.deviceKey)
     );
+    state = await getRemoteSessions();
     if (command === "stop") {
       state = removeTabCastSession(state, resolvedTabId);
+      bumpSessionRevision();
       await saveRemoteSessions(state);
       if (!hasAnyActiveSessions(state)) {
         stopRemotePoller();
@@ -61,16 +64,18 @@ export async function handleRemoteCommand(
       return { ok: true, data: buildRemotePayloadForTab(state, resolvedTabId) };
     }
 
+    const latestSession = state.byTab[resolvedTabId] ?? session;
     state = {
       byTab: {
         ...state.byTab,
         [resolvedTabId]: {
-          ...session,
+          ...latestSession,
           status: nextStatus,
           gatewayOnline: true,
         },
       },
     };
+    bumpSessionRevision();
     await saveRemoteSessions(state);
     if (isSessionPlaybackActive(state.byTab[resolvedTabId])) {
       ensureRemotePoller();
@@ -79,7 +84,9 @@ export async function handleRemoteCommand(
     broadcastCastSessions(state);
     return { ok: true, data: buildRemotePayloadForTab(state, resolvedTabId) };
   } catch (err) {
+    state = await getRemoteSessions();
     state = markDeviceOffline(state, session.deviceKey).nextState;
+    bumpSessionRevision();
     await saveRemoteSessions(state);
     await pushRemoteStateToTab(resolvedTabId, state);
     return {
@@ -98,7 +105,7 @@ export async function handleSwitchYouTubeQuality(
     return { ok: false, error: "正在切换画质，请稍候" };
   }
   setSwitchingYouTubeQuality(true);
-  bumpQualityRevision();
+  bumpSessionRevision();
   try {
     const resolvedTabId = tabId ?? (await getActiveTabId());
     const state = await getRemoteSessions();
@@ -146,6 +153,7 @@ export async function handleSwitchYouTubeQuality(
           },
         },
       };
+      bumpSessionRevision();
       await saveRemoteSessions(updated);
       ensureRemotePoller();
       await pushRemoteStateToTab(resolvedTabId, updated);

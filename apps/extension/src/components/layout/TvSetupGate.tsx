@@ -9,6 +9,7 @@ import {
   Trash2,
   Tv,
   Wifi,
+  X,
 } from "lucide-react";
 import { Badge } from "@sniffcast/ui/badge";
 import { Button } from "@sniffcast/ui/button";
@@ -39,6 +40,8 @@ export function TvSetupGate({ expanded, onClose }: TvSetupGateProps) {
   const tabSnapshot = useAppStore((s) => s.tabSnapshot);
   const tabCastSessions = useAppStore((s) => s.tabCastSessions);
   const scanning = useAppStore((s) => s.scanning);
+  const pendingCast = useAppStore((s) => s.pendingCast);
+  const cancelPendingCast = useAppStore((s) => s.cancelPendingCast);
   const busyAction = useAppStore((s) => s.busyAction);
   const scanDevices = useAppStore((s) => s.scanDevices);
   const selectDevice = useAppStore((s) => s.selectDevice);
@@ -116,7 +119,9 @@ export function TvSetupGate({ expanded, onClose }: TvSetupGateProps) {
                   ? "单设备已自动锁定，可随时扫描或手动添加更多设备"
                   : devices.length > 1
                     ? "支持多设备快速切换或手动添加局域网 DLNA 设备"
-                    : "本地网关在线，扫描局域网智能电视或输入 IP 添加"}
+                    : scanning
+                      ? "正在自动扫描局域网投屏设备..."
+                      : "本地网关在线，扫描局域网智能电视或输入 IP 添加"}
             </div>
           </div>
         </div>
@@ -159,6 +164,33 @@ export function TvSetupGate({ expanded, onClose }: TvSetupGateProps) {
           </div>
         ) : (
           <>
+            {pendingCast && (
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/60 px-2 py-1 text-[11px]">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  {pendingCast.phase === "scanning" ? (
+                    <Loader2 className="size-3 shrink-0 animate-spin text-foreground" />
+                  ) : (
+                    <Tv className="size-3 shrink-0 text-muted-foreground" />
+                  )}
+                  <span className="truncate text-foreground">
+                    {pendingCast.phase === "scanning"
+                      ? `搜索设备中，找到后自动投屏：${pendingCast.label}`
+                      : `选择或添加设备后自动投屏：${pendingCast.label}`}
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-5 px-1.5 text-[10px] shrink-0 text-muted-foreground hover:text-foreground"
+                  onClick={cancelPendingCast}
+                >
+                  <X className="size-2.5" />
+                  取消
+                </Button>
+              </div>
+            )}
+
             <div className="flex items-center gap-1.5">
               <div className="flex-1 min-w-0">
                 <Select

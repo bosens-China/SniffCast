@@ -24,7 +24,7 @@ const MAX_CONSECUTIVE_POLL_FAILURES = 4;
 let remotePollTimer: ReturnType<typeof setInterval> | null = null;
 let remotePollInFlight = false;
 let switchingYouTubeQuality = false;
-let qualityRevision = 0;
+let sessionRevision = 0;
 let consecutivePollFailures = 0;
 
 export function isSwitchingYouTubeQuality(): boolean {
@@ -35,8 +35,8 @@ export function setSwitchingYouTubeQuality(val: boolean): void {
   switchingYouTubeQuality = val;
 }
 
-export function bumpQualityRevision(): void {
-  qualityRevision += 1;
+export function bumpSessionRevision(): void {
+  sessionRevision += 1;
 }
 
 export async function getActiveTabId(): Promise<number | null> {
@@ -114,36 +114,53 @@ export function ensureRemotePoller(): void {
 
 async function pollRemoteStatusTick(): Promise<void> {
   if (remotePollInFlight || switchingYouTubeQuality) return;
-  const revision = qualityRevision;
+  const revision = sessionRevision;
   remotePollInFlight = true;
   try {
-    let state = await getRemoteSessions();
-    const deviceKeys = listUniqueActiveDeviceKeys(state);
+    const initialState = await getRemoteSessions();
+    const deviceKeys = listUniqueActiveDeviceKeys(initialState);
     if (deviceKeys.length === 0) {
       stopRemotePoller();
       return;
     }
 
     const client = await getGatewayClient();
-    const tabsToNotify = new Set<number>();
-    let anySuccess = false;
-    let sessionsChanged = false;
+    const pollResults: Array<
+      | { deviceKey: string; ok: true; status: PlaybackStatus }
+      | { deviceKey: string; ok: false }
+    > = [];
 
     for (const deviceKey of deviceKeys) {
       try {
         const nextStatus = await client.getStatus(deviceKeyToTarget(deviceKey));
-        if (revision !== qualityRevision) return;
+        if (revision !== sessionRevision) return;
+        pollResults.push({ deviceKey, ok: true, status: nextStatus });
+      } catch {
+        if (revision !== sessionRevision) return;
+        pollResults.push({ deviceKey, ok: false });
+      }
+    }
+
+    if (revision !== sessionRevision) return;
+    let state = await getRemoteSessions();
+    if (revision !== sessionRevision) return;
+
+    const tabsToNotify = new Set<number>();
+    let anySuccess = false;
+    let sessionsChanged = false;
+
+    for (const result of pollResults) {
+      if (result.ok) {
         anySuccess = true;
-        const applied = applyPolledDeviceStatus(state, deviceKey, nextStatus);
+        const applied = applyPolledDeviceStatus(state, result.deviceKey, result.status);
         state = applied.nextState;
         applied.updatedTabIds.forEach((id) => tabsToNotify.add(id));
         if (applied.endedTabIds.length > 0) {
           sessionsChanged = true;
           applied.endedTabIds.forEach((id) => tabsToNotify.add(id));
         }
-      } catch {
-        if (revision !== qualityRevision) return;
-        const offline = markDeviceOffline(state, deviceKey);
+      } else {
+        const offline = markDeviceOffline(state, result.deviceKey);
         state = offline.nextState;
         offline.affectedTabIds.forEach((id) => tabsToNotify.add(id));
       }
@@ -180,6 +197,7 @@ export async function activateCastSession(
   expand = true,
   deviceTarget?: string
 ): Promise<FloatingRemotePayload> {
+  bumpSessionRevision();
   const resolvedTabId = originTabId ?? (await getActiveTabId());
   const current = await getRemoteSessions();
   if (resolvedTabId === null) {
@@ -193,6 +211,7 @@ export async function activateCastSession(
     expand,
   });
 
+  bumpSessionRevision();
   await saveRemoteSessions(nextState);
   ensureRemotePoller();
   await pushRemoteStateToTabs(nextState, [resolvedTabId, ...invalidatedTabIds]);
@@ -205,6 +224,7 @@ export async function handleShowFloatingRemote(
   targetTabId: number | null,
   expand: boolean
 ): Promise<FloatingRemotePayload> {
+  bumpSessionRevision();
   let state = await getRemoteSessions();
   const resolvedTabId = targetTabId ?? (await getActiveTabId());
   if (resolvedTabId === null) {
@@ -216,18 +236,26 @@ export async function handleShowFloatingRemote(
     return buildRemotePayloadForTab(state, resolvedTabId);
   }
 
+  let liveStatus: PlaybackStatus | null = null;
   try {
     const client = await getGatewayClient();
-    const liveStatus = await client.getStatus(deviceKeyToTarget(existing.deviceKey));
-    state = applyPolledDeviceStatus(state, existing.deviceKey, liveStatus).nextState;
+    liveStatus = await client.getStatus(deviceKeyToTarget(existing.deviceKey));
   } catch {
-    state = markDeviceOffline(state, existing.deviceKey).nextState;
+    // mark offline below
+  }
+
+  state = await getRemoteSessions();
+  if (state.byTab[resolvedTabId]) {
+    state = liveStatus
+      ? applyPolledDeviceStatus(state, existing.deviceKey, liveStatus).nextState
+      : markDeviceOffline(state, existing.deviceKey).nextState;
   }
 
   if (state.byTab[resolvedTabId]) {
     state = setTabSessionUi(state, resolvedTabId, { visible: true, expanded: expand });
   }
 
+  bumpSessionRevision();
   await saveRemoteSessions(state);
   if (hasAnyActiveSessions(state)) {
     ensureRemotePoller();
@@ -241,6 +269,7 @@ export async function handleSetFloatingRemoteUi(
   tabId: number | null,
   ui: { visible?: boolean; expanded?: boolean }
 ): Promise<FloatingRemotePayload> {
+  bumpSessionRevision();
   let state = await getRemoteSessions();
   const resolvedTabId = tabId ?? (await getActiveTabId());
   if (resolvedTabId === null) {
@@ -248,6 +277,7 @@ export async function handleSetFloatingRemoteUi(
   }
 
   state = setTabSessionUi(state, resolvedTabId, ui);
+  bumpSessionRevision();
   await saveRemoteSessions(state);
 
   if (hasAnyActiveSessions(state)) {
@@ -261,9 +291,11 @@ export async function handleSetFloatingRemoteUi(
 }
 
 export async function handleTabRemovedRemote(tabId: number): Promise<void> {
+  bumpSessionRevision();
   const current = await getRemoteSessions();
   if (!(tabId in current.byTab)) return;
   const next = removeTabCastSession(current, tabId);
+  bumpSessionRevision();
   await saveRemoteSessions(next);
   if (!hasAnyActiveSessions(next)) {
     stopRemotePoller();

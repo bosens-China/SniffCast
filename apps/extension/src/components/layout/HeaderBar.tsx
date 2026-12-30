@@ -1,6 +1,7 @@
 import {
   Cast,
   ChevronDown,
+  Loader2,
   Monitor,
   Moon,
   PanelRight,
@@ -32,6 +33,7 @@ export function HeaderBar({
   const gatewayOnline = useAppStore((s) => s.gatewayOnline);
   const devices = useAppStore((s) => s.devices);
   const selectedDevice = useAppStore((s) => s.selectedDevice);
+  const scanning = useAppStore((s) => s.scanning);
   const status = useAppStore((s) => s.status);
   const tabSnapshot = useAppStore((s) => s.tabSnapshot);
   const tabCastSessions = useAppStore((s) => s.tabCastSessions);
@@ -104,13 +106,19 @@ export function HeaderBar({
               isConnected ? "bg-emerald-500" : "bg-amber-500 animate-pulse"
             )}
           />
-          <Tv className="size-3 shrink-0" />
+          {!isConnected && scanning ? (
+            <Loader2 className="size-3 shrink-0 animate-spin" />
+          ) : (
+            <Tv className="size-3 shrink-0" />
+          )}
           <span className="truncate">
             {isConnected
               ? selectedDevice?.name
               : checkingGateway
                 ? "连接中..."
-                : "配置电视"}
+                : scanning
+                  ? "扫描中..."
+                  : "配置电视"}
           </span>
           {isConnected && hasMultiDevices && (
             <>

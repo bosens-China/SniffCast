@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { Activity, AlertTriangle } from "lucide-react";
 import {
-  SWITCHABLE_YOUTUBE_HEIGHTS,
   formatBytes,
   formatHeightLabel,
   formatStreamHealthLine,
+  getSwitchableYouTubeHeights,
   type StreamHealth,
 } from "@sniffcast/shared";
 import { sendMessage } from "@/lib/runtime/messaging";
@@ -19,9 +19,7 @@ interface Props {
 export function YouTubeStreamStatus({ health, online, transitioning }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const choices = (health.available_heights ?? []).filter(
-    (h) => SWITCHABLE_YOUTUBE_HEIGHTS.includes(h) || h === health.height
-  );
+  const choices = getSwitchableYouTubeHeights(health);
   const waiting = transitioning && health.prefetch_paused;
   const hint =
     error ||

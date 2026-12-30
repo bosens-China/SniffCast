@@ -9,6 +9,24 @@ import { loadTabMedia, removeTabMedia, saveTabMediaList } from "@/lib/runtime/st
 import { buildSniffedMedia, createMediaId } from "./hlsInspector";
 
 export const MAX_MEDIA_PER_TAB = 30;
+const MAX_HLS_MANIFEST_CACHE_PER_TAB = 2;
+const HINT_INSPECT_TIMEOUT_MS = 3_500;
+
+function pruneManifestText(
+  items: SniffedMedia[],
+  maxKeep = MAX_HLS_MANIFEST_CACHE_PER_TAB
+): SniffedMedia[] {
+  let kept = 0;
+  return items.map((item) => {
+    if (!item.manifestText) return item;
+    if (item.format === "hls" && kept < maxKeep) {
+      kept += 1;
+      return item;
+    }
+    const { manifestText: _dropped, ...rest } = item;
+    return rest;
+  });
+}
 
 const tabQueues = new Map<number, Promise<void>>();
 export const tabLastUrl = new Map<number, string>();
@@ -136,8 +154,17 @@ export async function saveTabMedia(
   if (items.length === 0) {
     tabInspectedHints.delete(tabId);
   }
-  const trimmed = items.slice(0, MAX_MEDIA_PER_TAB);
-  await saveTabMediaList(tabId, trimmed);
+  const trimmed = pruneManifestText(items.slice(0, MAX_MEDIA_PER_TAB));
+  try {
+    await saveTabMediaList(tabId, trimmed);
+  } catch {
+    const stripped = pruneManifestText(trimmed, 0);
+    try {
+      await saveTabMediaList(tabId, stripped);
+    } catch {
+      // Session storage quota exceeded across tabs; degrade without crashing snapshot
+    }
+  }
   await updateBadge(tabId, trimmed.length, pageUrl);
 }
 
@@ -187,51 +214,64 @@ export async function collectActiveTabSnapshot(): Promise<TabSniffSnapshot | nul
   if (hints.length > 0) {
     const existingUrls = new Set(media.map((m) => m.url));
     const inspectedSet = tabInspectedHints.get(tabId);
-    let addedAny = false;
+    const pendingHints: Array<{ idx: number; hint: (typeof hints)[number] }> = [];
 
     for (const [idx, hint] of hints.entries()) {
       if (existingUrls.has(hint.url) || inspectedSet?.has(hint.url)) continue;
       markTabHintInspected(tabId, hint.url);
-
-      const isStream = hint.format === "hls" || hint.format === "dash";
-      const blobStream = Boolean(videoSummary.hasBlobVideo && isStream);
-      const attachReferer = Boolean(pageData.pageUrl && !hint.noReferrer);
-      const urlFilename = hint.url.split("/").pop()?.split("?")[0] || "视频流";
-      const supplemental = await buildSniffedMedia({
-        id: createMediaId("hint"),
-        url: hint.url,
-        title: pageData.pageTitle || urlFilename,
-        format: hint.format,
-        sourceKind: blobStream ? "blob_resolved" : "direct",
-        mimeType: hint.mimeType,
-        fallbackDurationSec: videoSummary.durationSec,
-        fallbackResolution: videoSummary.resolution,
-        fallbackBlobHint: blobStream ? "已通过页面资源记录关联 blob: MSE 真实源流" : undefined,
-        hasAntiLeech: attachReferer,
-        headers: attachReferer ? { referer: pageData.pageUrl } : {},
-        isBlobBacked: blobStream,
-        pageUrl: pageData.pageUrl,
-        tabId,
-        // Use chronological index (1..N << Date.now()) so retroactive performance
-        // entries never clobber a newer webRequest failover URL (?avoid=...),
-        // while later hints in the same snapshot still supersede earlier hints.
-        detectedAt: idx + 1,
-      });
-      if (!supplemental) continue;
-
-      media = mergeSniffedMedia(media, supplemental, MAX_MEDIA_PER_TAB);
       existingUrls.add(hint.url);
-      addedAny = true;
+      pendingHints.push({ idx, hint });
     }
 
-    if (addedAny) {
-      await enqueueTabMutation(tabId, async () => {
-        let combined = await getTabMedia(tabId);
-        for (const item of media) {
-          combined = mergeSniffedMedia(combined, item, MAX_MEDIA_PER_TAB);
-        }
-        await saveTabMedia(tabId, combined, pageData.pageUrl);
-      });
+    if (pendingHints.length > 0) {
+      const results = await Promise.all(
+        pendingHints.map(({ idx, hint }) => {
+          const isStream = hint.format === "hls" || hint.format === "dash";
+          const blobStream = Boolean(videoSummary.hasBlobVideo && isStream);
+          const attachReferer = Boolean(pageData.pageUrl && !hint.noReferrer);
+          const urlFilename = hint.url.split("/").pop()?.split("?")[0] || "视频流";
+          return buildSniffedMedia({
+            id: createMediaId("hint"),
+            url: hint.url,
+            title: pageData.pageTitle || urlFilename,
+            format: hint.format,
+            sourceKind: blobStream ? "blob_resolved" : "direct",
+            mimeType: hint.mimeType,
+            fallbackDurationSec: videoSummary.durationSec,
+            fallbackResolution: videoSummary.resolution,
+            fallbackBlobHint: blobStream
+              ? "已通过页面资源记录关联 blob: MSE 真实源流"
+              : undefined,
+            hasAntiLeech: attachReferer,
+            headers: attachReferer ? { referer: pageData.pageUrl } : {},
+            isBlobBacked: blobStream,
+            pageUrl: pageData.pageUrl,
+            tabId,
+            // Use chronological index (1..N << Date.now()) so retroactive performance
+            // entries never clobber a newer webRequest failover URL (?avoid=...),
+            // while later hints in the same snapshot still supersede earlier hints.
+            detectedAt: idx + 1,
+            hlsTimeoutMs: HINT_INSPECT_TIMEOUT_MS,
+          });
+        })
+      );
+
+      let addedAny = false;
+      for (const supplemental of results) {
+        if (!supplemental) continue;
+        media = mergeSniffedMedia(media, supplemental, MAX_MEDIA_PER_TAB);
+        addedAny = true;
+      }
+
+      if (addedAny) {
+        await enqueueTabMutation(tabId, async () => {
+          let combined = await getTabMedia(tabId);
+          for (const item of media) {
+            combined = mergeSniffedMedia(combined, item, MAX_MEDIA_PER_TAB);
+          }
+          await saveTabMedia(tabId, combined, pageData.pageUrl);
+        });
+      }
     }
   }
 

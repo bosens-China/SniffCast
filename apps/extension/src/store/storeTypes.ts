@@ -5,6 +5,7 @@ import type {
   GatewayConfigResponse,
   HistoryItem,
   MagnetFileItem,
+  PendingCastState,
   PlaybackStatus,
   SniffedMedia,
   SubtitleMode,
@@ -16,6 +17,7 @@ import type {
 } from "@sniffcast/shared";
 import type { CastJobUpdate } from "@/lib/runtime/messaging";
 
+export type { PendingCastState };
 export type MainTab = "sniff" | "magnet";
 export type AppSurface = "popup" | "sidepanel";
 
@@ -40,6 +42,7 @@ export interface AppState {
   selectedDevice: DlnaDevice | null;
   tabDeviceSelections: Record<number, string>;
   scanning: boolean;
+  pendingCast: PendingCastState | null;
   capabilities: DeviceCapabilities | null;
   loadingCaps: boolean;
   gatewayConfig: GatewayConfigResponse | null;
@@ -81,7 +84,8 @@ export interface AppState {
   pollStatus: () => Promise<void>;
   summonFloatingRemote: () => Promise<void>;
 
-  scanDevices: () => Promise<void>;
+  scanDevices: (options?: { silent?: boolean }) => Promise<void>;
+  cancelPendingCast: () => void;
   selectDevice: (target: string) => Promise<void>;
   addDevice: (target: string) => Promise<boolean>;
   removeDevice: (target: string) => Promise<void>;

@@ -132,7 +132,7 @@ export function SettingsDialog() {
 
           <SettingsHistorySection
             history={history}
-            hasSelectedDevice={Boolean(selectedDevice)}
+            hasSelectedDevice={gatewayOnline}
             busyAction={busyAction}
             activeCastJob={activeCastJob}
             isAnyCasting={isAnyCasting}

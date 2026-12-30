@@ -143,9 +143,13 @@ export default defineBackground(() => {
       );
       await activateCastSession(status, originTabId, true, deviceTarget);
       await mergeCachedGatewayStatus(status);
-      await persistActiveCastJob(null);
+      const currentJob = await loadActiveCastJob();
+      const isCurrentJob = currentJob?.id === job.id;
+      if (isCurrentJob) {
+        await persistActiveCastJob(null);
+      }
       broadcastCastJobUpdate({
-        job: null,
+        job: isCurrentJob ? null : currentJob,
         status,
         completedTitle: job.title,
         tabId: originTabId ?? undefined,
@@ -154,9 +158,15 @@ export default defineBackground(() => {
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : "投屏失败";
       const failedJob: ActiveCastJob = { ...job, status: "error", error: errMsg };
-      await persistActiveCastJob(failedJob);
-      broadcastCastJobUpdate({ job: failedJob });
-      scheduleCastErrorCleanup(failedJob.id);
+      const currentJob = await loadActiveCastJob();
+      if (currentJob?.id === job.id) {
+        await persistActiveCastJob(failedJob);
+        scheduleCastErrorCleanup(failedJob.id);
+      }
+      broadcastCastJobUpdate({
+        job: failedJob,
+        tabId: originTabId ?? undefined,
+      });
       return { ok: false, error: errMsg, job: failedJob };
     }
   });

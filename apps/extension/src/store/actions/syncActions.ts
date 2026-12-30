@@ -30,6 +30,10 @@ export function createSyncActions(
         fetchActiveTabSnapshot(),
         fetchTabCastSessions(),
       ]);
+      const prev = get().tabSnapshot;
+      if (prev && (snap?.tabId !== prev.tabId || snap?.pageUrl !== prev.pageUrl)) {
+        get().cancelPendingCast();
+      }
       const currentSession = findCurrentTabSession(sessions, snap?.tabId);
       const nextSelected = resolveTargetDeviceForTab({
         tabId: snap?.tabId,
@@ -56,7 +60,7 @@ export function createSyncActions(
 
     async refreshAll() {
       set({ checkingGateway: true });
-      await get().refreshTabSnapshot();
+      const snapshotPromise = get().refreshTabSnapshot();
 
       try {
         await gatewayClient.health();
@@ -90,6 +94,9 @@ export function createSyncActions(
           selectedDevice,
           status: currentSession?.status ?? null,
         });
+        if (!selectedDevice || !devRes.connected) {
+          void get().scanDevices({ silent: true });
+        }
       } catch (err) {
         set({
           checkingGateway: false,
@@ -98,6 +105,8 @@ export function createSyncActions(
         });
         persistGatewayCacheFromState(get(), { gatewayOnline: false });
       }
+
+      await snapshotPromise;
     },
 
     async pollStatus() {

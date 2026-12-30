@@ -6,20 +6,21 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-react";
-import type { SniffedMedia } from "@sniffcast/shared";
-import { Button } from "@sniffcast/ui/button";
-import { Card, CardContent } from "@sniffcast/ui/card";
 import {
   MASTER_VARIANT_VALUE,
-  SniffMediaCard,
-  hasSeparateAudioRendition,
-} from "./SniffMediaCard";
+  resolveSelectedVariantValue,
+  type SniffedMedia,
+} from "@sniffcast/shared";
+import { Button } from "@sniffcast/ui/button";
+import { Card, CardContent } from "@sniffcast/ui/card";
+import { SniffMediaCard } from "./SniffMediaCard";
 import { isCastJobBlockingTab } from "@/store/storeHelpers";
 import { useAppStore } from "@/store/useAppStore";
 
 export function SniffListTab() {
   const tabSnapshot = useAppStore((s) => s.tabSnapshot);
   const status = useAppStore((s) => s.status);
+  const gatewayOnline = useAppStore((s) => s.gatewayOnline);
   const selectedDevice = useAppStore((s) => s.selectedDevice);
   const busyAction = useAppStore((s) => s.busyAction);
   const activeCastJob = useAppStore((s) => s.activeCastJob);
@@ -43,19 +44,7 @@ export function SniffListTab() {
   );
 
   function getSelectedVariantValue(item: SniffedMedia): string | null {
-    const variants = item.variants;
-    if (!variants || variants.length <= 1) return null;
-    const picked = selectedVariantById[item.id];
-    if (
-      picked === MASTER_VARIANT_VALUE ||
-      (picked && variants.some((v) => v.url === picked))
-    ) {
-      return picked;
-    }
-    if (hasSeparateAudioRendition(item.manifestText)) {
-      return MASTER_VARIANT_VALUE;
-    }
-    return variants[0].url;
+    return resolveSelectedVariantValue(item, selectedVariantById[item.id]);
   }
 
   function buildCastItem(item: SniffedMedia): SniffedMedia {
@@ -188,7 +177,7 @@ export function SniffListTab() {
                 key={item.id}
                 item={item}
                 status={status}
-                hasSelectedDevice={Boolean(selectedDevice)}
+                hasSelectedDevice={gatewayOnline}
                 isCastingThis={isCastingThis}
                 isAnyCasting={isAnyCasting}
                 copied={copiedId === item.id}

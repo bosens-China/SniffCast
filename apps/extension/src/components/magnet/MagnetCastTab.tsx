@@ -40,7 +40,7 @@ const KIND_LABELS: Record<ReturnType<typeof detectInputKind>, string> = {
 
 export function MagnetCastTab() {
   const tabSnapshot = useAppStore((s) => s.tabSnapshot);
-  const selectedDevice = useAppStore((s) => s.selectedDevice);
+  const gatewayOnline = useAppStore((s) => s.gatewayOnline);
   const busyAction = useAppStore((s) => s.busyAction);
   const magnetFilesByHash = useAppStore((s) => s.magnetFilesByHash);
   const inspectMagnet = useAppStore((s) => s.inspectMagnet);
@@ -127,7 +127,7 @@ export function MagnetCastTab() {
             <Button
               size="sm"
               className="h-7.5 px-2.5"
-              disabled={!selectedDevice || !rawInput.trim() || busyAction !== null}
+              disabled={!gatewayOnline || !rawInput.trim() || busyAction !== null}
               onClick={() => void handleManualCast()}
             >
               {busyAction === "manual_url" ? (
@@ -245,7 +245,7 @@ export function MagnetCastTab() {
                       <Button
                         size="sm"
                         className="h-7 px-2"
-                        disabled={!selectedDevice || busyAction !== null}
+                        disabled={!gatewayOnline || busyAction !== null}
                         onClick={() =>
                           void castMagnet(
                             m.magnetUri,
@@ -292,7 +292,7 @@ export function MagnetCastTab() {
                               size="sm"
                               variant="secondary"
                               className="h-6 px-2 text-[11px]"
-                              disabled={!selectedDevice || busyAction !== null}
+                              disabled={!gatewayOnline || busyAction !== null}
                               onClick={() =>
                                 void castMagnet(
                                   m.magnetUri,

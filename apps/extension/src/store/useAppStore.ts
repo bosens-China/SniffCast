@@ -21,6 +21,7 @@ import { applyTheme } from "@sniffcast/ui/theme";
 import { createCastActions } from "./actions/castActions";
 import { createDeviceActions } from "./actions/deviceActions";
 import { createSyncActions } from "./actions/syncActions";
+import { cancelExtensionPendingCast } from "./deviceGate";
 import {
   findCurrentTabSession,
   gatewayClient,
@@ -50,6 +51,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   selectedDevice: null,
   tabDeviceSelections: {},
   scanning: false,
+  pendingCast: null,
   capabilities: null,
   loadingCaps: false,
   gatewayConfig: null,
@@ -65,6 +67,10 @@ export const useAppStore = create<AppState>((set, get) => ({
   youtubeHeightsById: {},
   inspectingYouTubeId: null,
   toast: null,
+
+  cancelPendingCast() {
+    cancelExtensionPendingCast(set);
+  },
 
   setSurface(surface) {
     set({ surface });
@@ -124,20 +130,6 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   handleCastJobUpdated(msg) {
     const nextJob = msg.job ?? null;
-    if (nextJob?.status === "casting") {
-      set({ activeCastJob: nextJob });
-      return;
-    }
-
-    if (nextJob?.status === "error") {
-      set({ activeCastJob: null, busyAction: null });
-      if (shouldEmitCastNotice(`err:${nextJob.id}`)) {
-        get().showToast(`投屏失败：${nextJob.error || "未知错误"}`, "error");
-      }
-      void clearBackgroundCastJob();
-      return;
-    }
-
     const nextStatus = msg.status ?? null;
     if (nextStatus) {
       const currentTabId = get().tabSnapshot?.tabId;
@@ -149,9 +141,8 @@ export const useAppStore = create<AppState>((set, get) => ({
         ? (nextStatus.device ?? get().selectedDevice)
         : get().selectedDevice;
       set({
-        activeCastJob: null,
-        busyAction: null,
-        ...(isCurrentTab ? { status: nextStatus, selectedDevice } : {}),
+        activeCastJob: nextJob?.status === "casting" ? nextJob : null,
+        ...(isCurrentTab ? { busyAction: null, status: nextStatus, selectedDevice } : {}),
       });
       void get().syncTabCastSessions();
       const label = msg.completedTitle
@@ -163,6 +154,33 @@ export const useAppStore = create<AppState>((set, get) => ({
         )
       ) {
         get().showToast(label, "success");
+      }
+      return;
+    }
+
+    if (nextJob?.status === "casting") {
+      set({ activeCastJob: nextJob });
+      return;
+    }
+
+    if (nextJob?.status === "error") {
+      const currentActive = get().activeCastJob;
+      const otherJobCasting =
+        currentActive?.status === "casting" && currentActive.id !== nextJob.id;
+      const currentTabId = get().tabSnapshot?.tabId;
+      const isCurrentTab =
+        msg.tabId === undefined ||
+        currentTabId === undefined ||
+        msg.tabId === currentTabId;
+      set({
+        ...(otherJobCasting ? {} : { activeCastJob: null }),
+        ...(isCurrentTab ? { busyAction: null } : {}),
+      });
+      if (shouldEmitCastNotice(`err:${nextJob.id}`)) {
+        get().showToast(`投屏失败：${nextJob.error || "未知错误"}`, "error");
+      }
+      if (!otherJobCasting) {
+        void clearBackgroundCastJob();
       }
       return;
     }
@@ -229,6 +247,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   ...createSyncActions(set, get),
-  ...createDeviceActions(set, get),
+  ...createDeviceActions(set, get, {
+    gatewayClient,
+    persistGatewayCache: persistGatewayCacheFromState,
+  }),
   ...createCastActions(set, get),
 }));

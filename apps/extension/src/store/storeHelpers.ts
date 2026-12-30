@@ -1,12 +1,14 @@
 import {
   GatewayClient,
   type ActiveCastJob,
-  type DlnaDevice,
-  type TabCastSessionInfo,
 } from "@sniffcast/shared";
-import { resolveDeviceKey } from "@/lib/remoteSessions";
 import { saveCachedGatewayState } from "@/lib/runtime/storage";
 import type { AppState, MainTab } from "./storeTypes";
+
+export {
+  findCurrentTabSession,
+  resolveTargetDeviceForTab,
+} from "./deviceGate";
 
 export const gatewayClient = new GatewayClient();
 
@@ -63,73 +65,4 @@ export function isCastJobBlockingTab(
       activeCastJob.tabId === tabId ||
       (Boolean(deviceLocation) && activeCastJob.deviceKey === deviceLocation))
   );
-}
-
-export function findCurrentTabSession(
-  sessions: TabCastSessionInfo[],
-  tabId: number | undefined
-): TabCastSessionInfo | null {
-  if (typeof tabId !== "number") {
-    return null;
-  }
-  return sessions.find((s) => s.tabId === tabId) ?? null;
-}
-
-/**
- * Resolve the effective target device for `tabId`:
- * 1. If this tab has an active cast session -> that session's device
- * 2. Else if user explicitly selected a device on this tab -> that device
- * 3. Else if multiple devices exist and the default device is occupied by another tab -> pick an idle device
- * 4. Else fall back to `fallbackSelected` or `devices[0]`
- */
-export function resolveTargetDeviceForTab(params: {
-  tabId: number | undefined;
-  devices: DlnaDevice[];
-  fallbackSelected: DlnaDevice | null;
-  tabDeviceSelections: Record<number, string>;
-  tabCastSessions: TabCastSessionInfo[];
-}): DlnaDevice | null {
-  const {
-    tabId,
-    devices,
-    fallbackSelected,
-    tabDeviceSelections,
-    tabCastSessions,
-  } = params;
-
-  const findByTarget = (target: string | undefined): DlnaDevice | null => {
-    if (!target) return null;
-    return devices.find((d) => d.location === target || d.udn === target) ?? null;
-  };
-
-  if (typeof tabId === "number") {
-    const active = findCurrentTabSession(tabCastSessions, tabId);
-    if (active) {
-      return findByTarget(active.deviceKey) ?? active.status.device ?? fallbackSelected;
-    }
-
-    const explicit = findByTarget(tabDeviceSelections[tabId]);
-    if (explicit) {
-      return explicit;
-    }
-
-    if (devices.length > 1) {
-      const occupiedKeys = new Set(
-        tabCastSessions
-          .filter((s) => s.tabId !== tabId)
-          .map((s) => s.deviceKey)
-      );
-      const fallbackKey = fallbackSelected
-        ? resolveDeviceKey(fallbackSelected)
-        : "";
-      if (fallbackKey && occupiedKeys.has(fallbackKey)) {
-        const idle = devices.find((d) => !occupiedKeys.has(resolveDeviceKey(d)));
-        if (idle) {
-          return idle;
-        }
-      }
-    }
-  }
-
-  return fallbackSelected ?? devices[0] ?? null;
 }

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ChevronDown, History, Loader2, RotateCcw, Trash2 } from "lucide-react";
 import {
   formatDuration,
+  formatHistorySourceLabel,
   type ActiveCastJob,
   type HistoryItem,
 } from "@sniffcast/shared";
@@ -81,7 +82,7 @@ export function SettingsHistorySection({
                           ? ` / ${formatDuration(item.duration)}`
                           : ""}
                         {" · "}
-                        {item.source_type}
+                        {formatHistorySourceLabel(item.source_type)}
                       </p>
                     </div>
                     <div className="flex items-center gap-1 shrink-0">

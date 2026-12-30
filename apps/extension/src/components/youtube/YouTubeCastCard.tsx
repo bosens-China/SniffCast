@@ -141,7 +141,7 @@ export function YouTubeCastCard({
         sponsorblock={sponsorblock}
         onSponsorblockChange={setSponsorblock}
         qualitySelect={renderQualitySelect("h-7 text-xs")}
-        hasSelectedDevice={Boolean(selectedDevice)}
+        hasSelectedDevice={gatewayOnline}
         isCastingThis={isCastingThis}
         isAnyCasting={isAnyCasting}
         isActiveCast={Boolean(isActiveCast)}
@@ -250,7 +250,7 @@ export function YouTubeCastCard({
             <Button
               size="sm"
               className="h-7 px-2.5 shrink-0"
-              disabled={!selectedDevice || isCastingThis || isAnyCasting}
+              disabled={!gatewayOnline || isCastingThis || isAnyCasting}
               onClick={() =>
                 void castYouTube(youtube.url, youtube.title, quality, sponsorblock)
               }
