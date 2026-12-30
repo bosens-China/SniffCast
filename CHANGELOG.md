@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.1.8](https://github.com/bosens-China/SniffCast/compare/v0.1.7...v0.1.8) (2026-12-30)
+
+
+### 新功能
+
+* **extension:** 支持打开静默扫描、全源续播并修复安全与竞态缺陷 ([6b32a71](https://github.com/bosens-China/SniffCast/commit/6b32a716985ed0ead5c4e6046ae5c47cecca41ca))
+* **gateway:** 支持设备自动快探与 WS 同步，加固来源校验与代理配置 ([50119c8](https://github.com/bosens-China/SniffCast/commit/50119c8d63ec36ea8f35c34ac1372726cca3316f))
+* **remote:** 支持打开静默扫描、无缝续投并优化 WS 重连退避 ([e1e23be](https://github.com/bosens-China/SniffCast/commit/e1e23be8c1d4ca5698f211a0ad308c78690f548d))
+* **shared:** 沉淀设备扫描、历史续播与媒体工具子路径 ([090ed6b](https://github.com/bosens-China/SniffCast/commit/090ed6be512b7544b9b48edb2cdf843bc1d53596))
+
+
+### 问题修复
+
+* **gateway:** 加固反代与 YouTube 安全边界并优化上传转码并发 ([9349f68](https://github.com/bosens-China/SniffCast/commit/9349f681451f25d4941b1043132ddfb8fd101599))
+
 ## [0.1.7](https://github.com/bosens-China/SniffCast/compare/v0.1.6...v0.1.7) (2026-12-22)
 
 
