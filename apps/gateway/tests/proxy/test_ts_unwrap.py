@@ -147,7 +147,7 @@ class TestProxyDisguisedTsStreaming(unittest.TestCase):
         }
         playlist = "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\nseg0\n#EXTINF:6.0,\nseg1\n#EXT-X-ENDLIST\n"
         server, upstream_base = start_loopback_server(_make_disguised_upstream(playlist, segments))
-        mgr = ProxyManager(prefetch_ahead=0)
+        mgr = ProxyManager(prefetch_ahead=0, allow_local_urls=True)
         try:
             with (
                 patch.object(config_manager.config, "lan_ip", "192.168.31.240"),
@@ -208,7 +208,7 @@ class TestProxyDisguisedTsStreaming(unittest.TestCase):
         segments = {"/hls/seg0": prefix + ts0}
         playlist = "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\nseg0\n#EXT-X-ENDLIST\n"
         server, upstream_base = start_loopback_server(_make_disguised_upstream(playlist, segments))
-        mgr = ProxyManager(prefetch_ahead=2, prefetch_local=True)
+        mgr = ProxyManager(prefetch_ahead=2, prefetch_local=True, allow_local_urls=True)
         try:
             with (
                 patch.object(config_manager.config, "lan_ip", "192.168.31.240"),
@@ -273,7 +273,7 @@ class TestProxyDisguisedTsStreaming(unittest.TestCase):
                 return
 
         server, upstream_base = start_loopback_server(IgnoreRangeHandler)
-        mgr = ProxyManager(prefetch_ahead=0, prefetch_local=False)
+        mgr = ProxyManager(prefetch_ahead=0, prefetch_local=False, allow_local_urls=True)
         try:
             with (
                 patch.object(config_manager.config, "lan_ip", "192.168.31.240"),

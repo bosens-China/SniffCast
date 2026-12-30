@@ -13,7 +13,7 @@ from urllib.parse import urlparse
 from backend.core.config import config_manager
 from backend.core.http import HLS_MIME_TYPE
 from backend.proxy.manager import ProxyManager
-from backend.proxy.models import MAX_CACHED_SEGMENTS, CachedSegment
+from backend.proxy.models import CACHED_SEGMENT_TTL_SEC, MAX_CACHED_SEGMENTS, CachedSegment
 from tests.helpers import start_loopback_server
 from tests.proxy.client import proxy_test_client
 
@@ -87,7 +87,7 @@ class TestProxyHlsPrefetchAndRetry(unittest.TestCase):
 
         state = _FlakyHlsUpstreamState()
         server, upstream_base = start_loopback_server(_make_flaky_hls_handler(state, segments, playlist))
-        mgr = ProxyManager(prefetch_ahead=3, prefetch_local=True)
+        mgr = ProxyManager(prefetch_ahead=3, prefetch_local=True, allow_local_urls=True)
 
         try:
             with (
@@ -183,6 +183,28 @@ class TestProxyHlsPrefetchAndRetry(unittest.TestCase):
         self.assertEqual(lead_urls[0], "https://v.gsuus.com/play/av28vDXa/enc.key")
         self.assertIn("https://gs.gszyi.com:999/hls/plist0.ts", lead_urls)
         self.assertIn("https://gs.gszyi.com:999/hls/plist1.ts", lead_urls)
+
+    def test_prune_sessions_clears_stale_prefetch_cache_on_surviving_sessions(self) -> None:
+        mgr = ProxyManager(ttl_seconds=3600.0)
+        session, _ = mgr.register_stream_session("https://cdn.example.com/ep1.m3u8", format="hls")
+        session.put_cached_segment(
+            "seg0",
+            CachedSegment(data=b"x" * 1024, content_type="video/MP2T"),
+        )
+        self.assertEqual(session.segment_cache_bytes, 1024)
+
+        # Within CACHED_SEGMENT_TTL_SEC -> prefetch cache retained
+        evicted_early = mgr.prune_sessions(now=session.last_accessed + CACHED_SEGMENT_TTL_SEC - 1.0)
+        self.assertEqual(evicted_early, 0)
+        self.assertEqual(session.segment_cache_bytes, 1024)
+        self.assertIn("seg0", session.segment_cache)
+
+        # Past CACHED_SEGMENT_TTL_SEC (still within session TTL) -> session survives, prefetch cache freed
+        evicted_stale = mgr.prune_sessions(now=session.last_accessed + CACHED_SEGMENT_TTL_SEC + 1.0)
+        self.assertEqual(evicted_stale, 0)
+        self.assertIn(session.stream_id, mgr._sessions)
+        self.assertEqual(len(session.segment_cache), 0)
+        self.assertEqual(session.segment_cache_bytes, 0)
 
 
 if __name__ == "__main__":

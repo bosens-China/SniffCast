@@ -12,9 +12,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from httpx2 import ASGITransport, AsyncClient
+from httpx import ASGITransport, AsyncClient
 
 from backend.youtube.engine import youtube_engine
+from backend.youtube.extract.extractor import extract_video_info, is_valid_youtube_url
 from backend.youtube.models import (
     HLS_TEMP_ROOT,
     SelectedStreams,
@@ -51,6 +52,41 @@ class TestFastAPIEndpoints(unittest.TestCase):
             json={"url": "magnet:?xt=urn:btih:1234", "quality": "4k", "sponsorblock": True},
         )
         self.assertEqual(r_bad_url.status_code, 400)
+
+        # Loopback / private / non-YouTube URLs -> 400 on both cast and inspect (without invoking yt-dlp)
+        with patch("backend.youtube.extract.extractor.yt_dlp.YoutubeDL") as mock_ydl:
+            for rejected in (
+                "http://127.0.0.1:8090/",
+                "http://192.168.1.5/watch?v=LXb3EKWsInQ",
+                "https://example.com/watch?v=LXb3EKWsInQ",
+                "https://evil-youtube.com/watch?v=LXb3EKWsInQ",
+                "https://youtube.com.evil.com/watch?v=LXb3EKWsInQ",
+            ):
+                r_cast = self.client.post(
+                    "/api/cast/youtube",
+                    json={"url": rejected, "quality": "4k", "sponsorblock": True},
+                )
+                self.assertEqual(r_cast.status_code, 400, rejected)
+
+                r_inspect = self.client.post(
+                    "/api/youtube/inspect",
+                    json={"url": rejected, "quality": "4k"},
+                )
+                self.assertEqual(r_inspect.status_code, 400, rejected)
+
+                with self.assertRaises(ValueError):
+                    asyncio.run(extract_video_info(rejected, quality="4k", proxy_url=""))
+            mock_ydl.assert_not_called()
+
+        for allowed in (
+            "https://www.youtube.com/watch?v=LXb3EKWsInQ",
+            "https://youtube.com/shorts/LXb3EKWsInQ",
+            "https://m.youtube.com/watch?v=LXb3EKWsInQ",
+            "https://music.youtube.com/watch?v=LXb3EKWsInQ",
+            "https://youtu.be/LXb3EKWsInQ",
+            "https://www.youtube-nocookie.com/embed/LXb3EKWsInQ",
+        ):
+            self.assertTrue(is_valid_youtube_url(allowed), allowed)
 
     def test_cast_youtube_success(self) -> None:
         fake_status = {

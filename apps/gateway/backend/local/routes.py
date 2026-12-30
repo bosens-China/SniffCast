@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import secrets
 import time
 from contextlib import suppress
@@ -14,7 +15,13 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from backend.core.config import config_manager
-from backend.core.http import HLS_MIME_TYPE, bytes_response, dlna_headers, serve_file
+from backend.core.http import (
+    CHROME_EXTENSION_ORIGIN_PATTERN,
+    HLS_MIME_TYPE,
+    bytes_response,
+    dlna_headers,
+    serve_file,
+)
 from backend.dlna.controller import dlna_controller
 from backend.local import transfers
 from backend.local.progressive import serve_upload
@@ -23,12 +30,15 @@ from backend.local.video import screen as video
 from backend.local.library import MEDIA_TYPES, Browse, browse, resolve_entry, update_share
 
 router = APIRouter()
+_CHROME_EXTENSION_ORIGIN_RE = re.compile(CHROME_EXTENSION_ORIGIN_PATTERN)
 
 
-def check_origin(request: Request) -> bool:
+def _check_lan_origin(request: Request, *, allow_extension: bool = False) -> bool:
     host = request.headers.get("host", "")
-    origin = request.headers.get("origin")
-    if origin != f"{request.url.scheme}://{host}" or not request.client:
+    origin = request.headers.get("origin") or ""
+    same_origin = origin == f"{request.url.scheme}://{host}"
+    ext_origin = allow_extension and bool(_CHROME_EXTENSION_ORIGIN_RE.fullmatch(origin))
+    if (not same_origin and not ext_origin) or not request.client:
         raise HTTPException(403, "请通过网关的网页遥控台操作")
     try:
         client = ip_address(request.client.host)
@@ -40,6 +50,14 @@ def check_origin(request: Request) -> bool:
     except ValueError:
         pass
     raise HTTPException(403, "仅限局域网访问")
+
+
+def check_origin(request: Request) -> bool:
+    return _check_lan_origin(request, allow_extension=False)
+
+
+def check_cast_origin(request: Request) -> bool:
+    return _check_lan_origin(request, allow_extension=True)
 
 
 class Change(BaseModel):
@@ -149,7 +167,9 @@ async def next_upload(token: str, request: Request) -> dict[str, Any]:
 async def upload_part(token: str, index: int, request: Request) -> dict[str, Any]:
     async with transfers.upload_lock:
         handle = authorize_writer(token, request)
-        await transfers.write_part(handle, index, request)
+    await transfers.write_part(handle, index, request)
+    async with transfers.upload_lock:
+        handle.check()
         return {"next": handle.next_part(), "playable": not handle.writer or {0, handle.count - 1} <= handle.ready}
 
 
@@ -163,7 +183,7 @@ async def cancel_upload(token: str, request: Request) -> dict[str, bool]:
     return {"ok": True}
 
 
-@router.post("/api/cast/local", dependencies=[Depends(check_origin)])
+@router.post("/api/cast/local", dependencies=[Depends(check_cast_origin)])
 async def cast(req: Cast) -> dict[str, Any]:
     if bool(req.library_id) == bool(req.upload_id):
         raise HTTPException(400, "请选择一个媒体文件")

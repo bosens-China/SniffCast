@@ -18,6 +18,7 @@ from backend.proxy.models import (
     _is_hls_url,
     normalize_upstream_headers,
 )
+from backend.sniff.models import SsrfBlockedError, validate_public_http_url_async
 
 router = APIRouter()
 
@@ -28,9 +29,10 @@ async def cast_proxy(
     mgr: ProxyManager = Depends(get_proxy_manager),
     dlna: DLNAController = Depends(get_dlna_controller),
 ) -> dict[str, Any]:
-    url = req.url.strip()
-    if not (url.startswith("http://") or url.startswith("https://")):
-        raise HTTPException(status_code=400, detail="代理投屏仅支持 http:// 或 https:// 媒体地址")
+    try:
+        url = await validate_public_http_url_async(req.url, allow_local_urls=mgr.allow_local_urls)
+    except (SsrfBlockedError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     title = req.title.strip() or url.split("/")[-1].split("?")[0] or "SniffCast Proxy Video"
     session, proxy_url = mgr.register_stream_session(
@@ -83,10 +85,10 @@ async def _run_inspect_hls(
             raise HTTPException(status_code=404, detail="Proxy stream session not found")
         target_url, headers = session.upstream_url, session.headers
     elif url:
-        clean = url.strip()
-        if not (clean.startswith("http://") or clean.startswith("https://")):
-            raise HTTPException(status_code=400, detail="Invalid HLS URL")
-        target_url = clean
+        try:
+            target_url = await validate_public_http_url_async(url, allow_local_urls=mgr.allow_local_urls)
+        except (SsrfBlockedError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         headers = normalize_upstream_headers(
             {"Referer": referer, "Origin": origin, "Cookie": cookie, "User-Agent": user_agent}
         )
@@ -95,6 +97,8 @@ async def _run_inspect_hls(
 
     try:
         return await mgr.inspect_hls(target_url, headers)
+    except (SsrfBlockedError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except httpx.TimeoutException as exc:
         raise HTTPException(status_code=504, detail=f"HLS 探测超时: {exc}") from exc
     except httpx.HTTPStatusError as exc:
@@ -152,7 +156,10 @@ async def serve_proxy_m3u8(
     session = mgr.get_session(stream_id)
     if session is None:
         raise HTTPException(status_code=404, detail="Proxy stream not found or expired")
-    rewritten, final_url = await mgr.fetch_and_rewrite_m3u8(session, session.upstream_url)
+    try:
+        rewritten, final_url = await mgr.fetch_and_rewrite_m3u8(session, session.upstream_url)
+    except (SsrfBlockedError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     if request.method == "GET":
         mgr.trigger_playlist_lead_prefetch(session, final_url)
     return playlist_response(request.method, rewritten, cache_control="no-cache")
@@ -169,13 +176,16 @@ async def serve_proxy_media(
     if session is None:
         raise HTTPException(status_code=404, detail="Proxy stream not found or expired")
     fallback_mime = session.mime_type or guess_mime_type(f"media.{ext}")
-    return await mgr.proxy_media_request(
-        request=request,
-        session=session,
-        target_url=session.upstream_url,
-        allow_dynamic_playlist=False,
-        fallback_mime=fallback_mime,
-    )
+    try:
+        return await mgr.proxy_media_request(
+            request=request,
+            session=session,
+            target_url=session.upstream_url,
+            allow_dynamic_playlist=False,
+            fallback_mime=fallback_mime,
+        )
+    except (SsrfBlockedError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.api_route("/proxy/{stream_id}/sub/{sub_id}", methods=["GET", "HEAD"])
@@ -193,7 +203,10 @@ async def serve_proxy_sub(
         raise HTTPException(status_code=404, detail="Proxy sub-resource not found")
 
     if sub.is_playlist or _is_hls_url(sub.url):
-        rewritten, final_url = await mgr.fetch_and_rewrite_m3u8(session, sub.url)
+        try:
+            rewritten, final_url = await mgr.fetch_and_rewrite_m3u8(session, sub.url)
+        except (SsrfBlockedError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         if request.method == "GET":
             mgr.trigger_playlist_lead_prefetch(session, final_url)
         return playlist_response(request.method, rewritten, cache_control="no-cache")
@@ -209,11 +222,14 @@ async def serve_proxy_sub(
     elif sub_path.endswith(".vtt"):
         sub_fallback_mime = "text/vtt"
 
-    return await mgr.proxy_media_request(
-        request=request,
-        session=session,
-        target_url=sub.url,
-        allow_dynamic_playlist=True,
-        fallback_mime=sub_fallback_mime,
-        sub_id=sub_id,
-    )
+    try:
+        return await mgr.proxy_media_request(
+            request=request,
+            session=session,
+            target_url=sub.url,
+            allow_dynamic_playlist=True,
+            fallback_mime=sub_fallback_mime,
+            sub_id=sub_id,
+        )
+    except (SsrfBlockedError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc

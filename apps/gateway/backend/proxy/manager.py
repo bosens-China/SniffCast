@@ -7,7 +7,7 @@ from collections.abc import Mapping
 import logging
 import secrets
 import time
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 
 import httpx
 
@@ -20,6 +20,7 @@ from backend.proxy.handlers.m3u8 import ProxyM3u8Mixin
 from backend.proxy.handlers.media import ProxyMediaMixin
 from backend.proxy.handlers.prefetch import ProxyPrefetchMixin
 from backend.proxy.models import (
+    CACHED_SEGMENT_TTL_SEC,
     PREFETCH_AHEAD_SEGMENTS,
     ROUTE_FAILOVER_STATUSES,
     TRANSIENT_RETRY_STATUSES,
@@ -29,11 +30,21 @@ from backend.proxy.models import (
     _infer_media_ext,
     normalize_upstream_headers,
 )
+from backend.sniff.models import validate_public_http_url_async
 
 logger = logging.getLogger("sniffcast.proxy")
 
 _DEFAULT_TIMEOUT = httpx.Timeout(connect=10.0, read=30.0, write=30.0, pool=10.0)
 _POOL_LIMITS = httpx.Limits(max_connections=32, max_keepalive_connections=16, keepalive_expiry=60.0)
+_SENSITIVE_REDIRECT_HEADERS = frozenset({"cookie", "authorization"})
+
+
+def _normalized_origin(url: str) -> tuple[str, str, int]:
+    parsed = urlparse(url)
+    scheme = parsed.scheme.lower()
+    host = (parsed.hostname or "").lower().rstrip(".")
+    port = parsed.port or (443 if scheme == "https" else 80)
+    return (scheme, host, port)
 
 
 class ProxyManager(ProxyM3u8Mixin, ProxyMediaMixin, ProxyPrefetchMixin):
@@ -46,9 +57,11 @@ class ProxyManager(ProxyM3u8Mixin, ProxyMediaMixin, ProxyPrefetchMixin):
         max_sessions: int = 128,
         prefetch_ahead: int = PREFETCH_AHEAD_SEGMENTS,
         prefetch_local: bool = False,
+        allow_local_urls: bool = False,
     ) -> None:
         self.ttl_seconds = ttl_seconds
         self.max_sessions = max_sessions
+        self.allow_local_urls = bool(allow_local_urls)
         self._prefetch_ahead = max(0, int(prefetch_ahead))
         self._prefetch_local = bool(prefetch_local)
         self._sessions: dict[str, StreamSession] = {}
@@ -150,17 +163,28 @@ class ProxyManager(ProxyM3u8Mixin, ProxyMediaMixin, ProxyPrefetchMixin):
         stream: bool = False,
         max_redirects: int = 10,
     ) -> httpx.Response:
-        """Follow HTTP redirects while preserving anti-leech headers including Cookie."""
+        """Follow HTTP redirects with SSRF validation and cross-origin sensitive header stripping."""
         current_url = url
         current_method = method
+        current_headers = dict(headers)
         for _ in range(max_redirects + 1):
-            req = client.build_request(current_method, current_url, headers=headers)
+            req = client.build_request(current_method, current_url, headers=current_headers)
             resp = await client.send(req, stream=stream)
             if resp.status_code in (301, 302, 303, 307, 308):
                 location = resp.headers.get("location")
                 if location:
-                    next_url = urljoin(str(resp.url), location)
+                    prev_url = str(resp.url)
+                    next_url = urljoin(prev_url, location)
                     await resp.aclose()
+                    next_url = await validate_public_http_url_async(
+                        next_url, allow_local_urls=self.allow_local_urls
+                    )
+                    if _normalized_origin(prev_url) != _normalized_origin(next_url):
+                        current_headers = {
+                            k: v
+                            for k, v in current_headers.items()
+                            if k.lower() not in _SENSITIVE_REDIRECT_HEADERS
+                        }
                     if resp.status_code == 303 and current_method not in ("GET", "HEAD"):
                         current_method = "GET"
                     current_url = next_url
@@ -222,6 +246,9 @@ class ProxyManager(ProxyM3u8Mixin, ProxyMediaMixin, ProxyPrefetchMixin):
             evicted = self._sessions.pop(sid, None)
             if evicted is not None:
                 evicted.clear_prefetch_state()
+        for sess in self._sessions.values():
+            if (ts - sess.last_accessed) > CACHED_SEGMENT_TTL_SEC:
+                sess.clear_prefetch_state()
         return len(expired)
 
     def clear_sessions(self) -> None:

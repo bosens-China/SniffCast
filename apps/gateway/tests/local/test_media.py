@@ -383,3 +383,72 @@ class LocalMediaTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(r.status_code, code, r.text)
         self.assertEqual(list(transfers.UPLOAD_DIR.glob("*")), [])
         self.assertFalse(transfers.handles)
+
+    async def test_stalled_upload_does_not_block_cancel_or_second_upload(self):
+        await self.start_parts()
+        handle = transfers.handles[self.token]
+        chunk_started = asyncio.Event()
+        release_stall = asyncio.Event()
+
+        async def stalled_receive():
+            if not chunk_started.is_set():
+                chunk_started.set()
+                return {"type": "http.request", "body": b"01", "more_body": True}
+            await release_stall.wait()
+            return {"type": "http.request", "body": b"23", "more_body": False}
+
+        stalled_req = Request(
+            {"type": "http", "headers": [(b"content-length", b"4")]},
+            receive=stalled_receive,
+        )
+        stalled_task = asyncio.create_task(transfers.write_part(handle, 0, stalled_req))
+        await asyncio.wait_for(chunk_started.wait(), timeout=2)
+        await asyncio.sleep(0.02)
+
+        # While upload 1 is stalled mid-stream, a second upload completes immediately
+        other = await asyncio.wait_for(
+            self.phone.post("/api/local/upload", content=b"audio", headers={"X-Media-Name": "other.mp3"}),
+            timeout=2,
+        )
+        self.assertEqual(other.status_code, 200, other.text)
+
+        # Cancelling the stalled upload also succeeds immediately without waiting for timeout
+        cancel_res = await asyncio.wait_for(
+            self.phone.post(f"/api/local/cancel/{self.token}", headers=self.headers),
+            timeout=2,
+        )
+        self.assertEqual(cancel_res.status_code, 200, cancel_res.text)
+
+        release_stall.set()
+        with self.assertRaises(HTTPException) as ctx:
+            await asyncio.wait_for(stalled_task, timeout=2)
+        self.assertEqual(ctx.exception.status_code, 410)
+        self.assertFalse((transfers.UPLOAD_DIR / self.token).exists())
+
+    async def test_cast_local_allows_chrome_extension_origin_but_blocks_web_and_share(self):
+        (self.folder / "clip.mp4").write_bytes(b"0123456789")
+        root = await self.share()
+        ext_origin = "chrome-extension://" + ("a" * 32)
+        media = {"library_id": f"{root}/clip.mp4"}
+
+        # Chrome extension can resume/cast local library & upload history items
+        r_lib = await self.host.post("/api/cast/local", json=media, headers={"Origin": ext_origin})
+        self.assertEqual(r_lib.status_code, 200, r_lib.text)
+
+        up = await self.phone.post("/api/local/upload", content=b"audio", headers={"X-Media-Name": "song.mp3"})
+        self.assertEqual(up.status_code, 200, up.text)
+        r_up = await self.host.post("/api/cast/local", json=up.json(), headers={"Origin": ext_origin})
+        self.assertEqual(r_up.status_code, 200, r_up.text)
+
+        # Arbitrary web origin or malformed extension origin stays 403
+        for bad_origin in ("https://evil.example", "chrome-extension://short", "chrome-extension://" + ("A" * 32)):
+            r_bad = await self.host.post("/api/cast/local", json=media, headers={"Origin": bad_origin})
+            self.assertEqual(r_bad.status_code, 403, bad_origin)
+
+        # /api/local/share remains strictly same-origin loopback web-only
+        r_share = await self.host.post(
+            "/api/local/share",
+            json={"action": "add", "value": str(self.folder)},
+            headers={"Origin": ext_origin},
+        )
+        self.assertEqual(r_share.status_code, 403)

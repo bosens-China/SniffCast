@@ -58,6 +58,7 @@ class Handle:
     presentation: Presentation | None = None
     played: bool = False
     paused: bool = False
+    write_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     @property
     def count(self) -> int:
@@ -262,56 +263,70 @@ async def write_part(handle: Handle, index: int, request: Request) -> None:
     expected = min(handle.block, handle.size - handle.block * index)
     if not directory or not 0 <= index < handle.count or length(request) != expected:
         raise HTTPException(400, "上传分块或长度不正确")
-    if index in handle.ready:
-        return
-    path = directory / str(index)
-    try:
-        if shutil.disk_usage(directory).free < expected + RESERVE:
-            raise HTTPException(507, "电脑剩余空间不足，请清理后重新上传")
-        received = 0
-        with path.open("xb") as output:
-            stream = request.stream()
-            while chunk := await asyncio.wait_for(anext(stream), timeout=60):
-                received += len(chunk)
-                if received > expected:
-                    raise HTTPException(413, "上传大小超过声明的文件大小")
-                await asyncio.to_thread(output.write, chunk)
-        if received != expected:
-            raise HTTPException(400, "文件上传不完整，请重新选择")
-        handle.touched = time.monotonic()
-        if len(handle.ready) + 1 == handle.count:
-            write_json_atomic(
-                directory / "complete.json",
-                {
-                    "title": handle.title,
-                    "size": handle.size,
-                    "block": handle.block,
-                    "created": handle.created,
-                },
-            )
-            handle.writer = ""
-            handle.ready.clear()
-        else:
-            handle.ready.add(index)
-        handle.notify()
-    except (ClientDisconnect, TimeoutError):
-        raise HTTPException(400, "上传已中断，请重新选择文件")
-    except OSError:
-        raise HTTPException(507, "无法写入临时文件，请检查电脑磁盘空间")
-    finally:
-        if handle.writer and index not in handle.ready:
-            with suppress(OSError):
-                path.unlink(missing_ok=True)
+    async with handle.write_lock:
+        handle.check()
+        if index in handle.ready:
+            return
+        path = directory / str(index)
+        try:
+            if shutil.disk_usage(directory).free < expected + RESERVE:
+                raise HTTPException(507, "电脑剩余空间不足，请清理后重新上传")
+            received = 0
+            handle.touched = time.monotonic()
+            with path.open("xb") as output:
+                stream = request.stream()
+                while chunk := await asyncio.wait_for(anext(stream), timeout=60):
+                    handle.check()
+                    received += len(chunk)
+                    if received > expected:
+                        raise HTTPException(413, "上传大小超过声明的文件大小")
+                    await asyncio.to_thread(output.write, chunk)
+                    handle.touched = time.monotonic()
+            if received != expected:
+                raise HTTPException(400, "文件上传不完整，请重新选择")
+            async with upload_lock:
+                handle.check()
+                handle.touched = time.monotonic()
+                if len(handle.ready) + 1 == handle.count:
+                    await asyncio.to_thread(
+                        write_json_atomic,
+                        directory / "complete.json",
+                        {
+                            "title": handle.title,
+                            "size": handle.size,
+                            "block": handle.block,
+                            "created": handle.created,
+                        },
+                    )
+                    handle.writer = ""
+                    handle.ready.clear()
+                else:
+                    handle.ready.add(index)
+                handle.notify()
+        except (ClientDisconnect, TimeoutError):
+            raise HTTPException(400, "上传已中断，请重新选择文件")
+        except OSError:
+            handle.check()
+            raise HTTPException(507, "无法写入临时文件，请检查电脑磁盘空间")
+        finally:
+            if handle.cancelled:
+                with suppress(OSError):
+                    path.unlink(missing_ok=True)
+                await asyncio.to_thread(remove_upload, directory)
+            elif handle.writer and index not in handle.ready:
+                with suppress(OSError):
+                    path.unlink(missing_ok=True)
 
 
 async def receive(request: Request) -> str:
     title = unquote(request.headers.get("x-media-name", ""))
     async with upload_lock:
         token, handle = await begin(title, length(request), chunked=False)
-        try:
-            await write_part(handle, 0, request)
-            return token
-        finally:
-            if handle.writer and handle.upload:
+    try:
+        await write_part(handle, 0, request)
+        return token
+    finally:
+        if handle.writer and handle.upload:
+            async with upload_lock:
                 discard(token)
                 await asyncio.to_thread(remove_upload, handle.upload)

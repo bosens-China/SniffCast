@@ -36,9 +36,8 @@ async def cast_youtube_endpoint(
     engine: YouTubeEngine = Depends(get_youtube_engine),
 ) -> dict[str, Any]:
     url = req.url.strip()
-    if not url.startswith(("http://", "https://")):
-        raise HTTPException(status_code=400, detail="请提供有效的 YouTube 链接 (http:// 或 https://)")
     try:
+        url = await yt_extractor.validate_youtube_url_async(url)
         return await engine.cast_youtube(
             url=url,
             title=req.title or "",
@@ -63,9 +62,8 @@ async def cast_youtube_endpoint(
 @router.post("/api/youtube/inspect")
 async def inspect_youtube_endpoint(req: YouTubeInspectRequest) -> dict[str, Any]:
     url = req.url.strip()
-    if not url.startswith(("http://", "https://")):
-        raise HTTPException(status_code=400, detail="请提供有效的 YouTube 链接 (http:// 或 https://)")
     try:
+        url = await yt_extractor.validate_youtube_url_async(url)
         effective_cookies = (
             req.cookies_txt if (req.cookies_txt and req.cookies_txt.strip()) else load_saved_cookies_txt()
         )

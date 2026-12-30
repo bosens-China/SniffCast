@@ -49,6 +49,8 @@ class YouTubeEngine(YouTubeControlMixin, YouTubeHlsMixin, YouTubeMuxMixin):
         self._proc_lock = asyncio.Lock()
         self._seek_lock = asyncio.Lock()
         self._hls_lock = asyncio.Lock()
+        self._cast_lock = asyncio.Lock()
+        self._cast_seq: int = 0
         self._hls_state: _HlsSegmenterState | None = None
         self._health: StreamMetrics | None = None
         self._hls_wait_timeout: float = HLS_WAIT_TIMEOUT_SEC
@@ -62,6 +64,7 @@ class YouTubeEngine(YouTubeControlMixin, YouTubeHlsMixin, YouTubeMuxMixin):
 
     async def stop(self) -> None:
         self._started = False
+        self._cast_seq += 1
         await self.stop_current_stream()
         await self._relay.stop()
         for sid in list(self._sessions.keys()):
@@ -106,6 +109,8 @@ class YouTubeEngine(YouTubeControlMixin, YouTubeHlsMixin, YouTubeMuxMixin):
         client_elapsed_ms: int = 0,
         device_target: str | None = None,
     ) -> dict[str, Any]:
+        self._cast_seq += 1
+        cast_seq = self._cast_seq
         session_id = uuid.uuid4().hex[:16]
         startup = Startup(started=time.monotonic() - client_elapsed_ms / 1000)
         startup.mark(session_id, "request")
@@ -142,39 +147,10 @@ class YouTubeEngine(YouTubeControlMixin, YouTubeHlsMixin, YouTubeMuxMixin):
             info = await resolve_streams()
             segments = await resolve_skips(info.video_id) if sponsorblock and info.video_id else []
 
-        tier = quality_height(_normalized_tier_height(info.streams.width, info.streams.height))
-        start_sec = 0.0
-        skipped: set[str] = set()
-        if previous:
-            status = (
-                dlna_controller.get_status(device_target=device_target)
-                if device_target
-                else dlna_controller.get_status()
-            )
-            if (self._active_session is not previous or info.video_id != previous.video_id
-                    or previous.session_id not in status.get("media", {}).get("url", "")):
-                raise ValueError("投屏会话已变化，已取消切换")
-            if QUALITY_HEIGHT_LIMITS[quality] not in (None, tier):
-                raise ValueError("当前视频不提供所选画质")
-            start_sec = max(0.0, float(status.get("position") or 0))
-            if info.duration:
-                start_sec = min(start_sec, max(0.0, info.duration - 1))
-            skipped = previous.skipped_segments.copy()
-        elif start_position > 0.0 and (
-            resume_pos := normalize_resume_position(start_position, info.duration)
-        ) > 0.0:
-            start_sec = resume_pos
-        elif sponsorblock and segments:
-            opening = find_matching_sponsor_segment(0.2, segments)
-            if opening is not None and opening.start <= 0.5 and opening.end > 1.0:
-                start_sec = opening.end
-                skipped.add(opening.key)
-                logger.info(
-                    "SponsorBlock auto-skipping opening %s segment (0.0s -> %.1fs)",
-                    opening.category,
-                    opening.end,
-                )
+        if cast_seq != self._cast_seq:
+            raise ValueError("投屏已被取消或替换")
 
+        tier = quality_height(_normalized_tier_height(info.streams.width, info.streams.height))
         use_hls = is_hls_mpegts_compatible(
             info.streams.video_codec,
             info.streams.audio_codec,
@@ -186,84 +162,123 @@ class YouTubeEngine(YouTubeControlMixin, YouTubeHlsMixin, YouTubeMuxMixin):
         mime_type = HLS_MIME_TYPE if use_hls else info.streams.mime_type
         hls_seg_count = len(compute_hls_segment_durations(info.duration)) if use_hls else 0
 
-        await self.stop_current_stream()
-        resolved_title = (title or "").strip() or info.title
-        session = YouTubeStreamSession(
-            session_id=session_id,
-            source_url=info.url,
-            video_id=info.video_id,
-            title=resolved_title,
-            quality=quality,
-            thumbnail=(info.thumbnail or (poster_url or "").strip()),
-            duration=info.duration,
-            video_url=info.streams.video_url,
-            audio_url=info.streams.audio_url,
-            is_adaptive=info.streams.is_adaptive,
-            video_codec=info.streams.video_codec,
-            audio_codec=info.streams.audio_codec,
-            resolution=info.streams.resolution,
-            container=container,
-            mime_type=mime_type,
-            mode=mode,
-            route=route,
-            proxy_url=resolved_proxy,
-            height=tier,
-            tbr_kbps=info.streams.tbr,
-            audio_kbps=info.streams.audio_kbps,
-            available_heights=sorted({quality_height(h) for h in info.available_heights} | {tier}, reverse=True),
-            startup=startup,
-            hls_segment_count=hls_seg_count,
-            start_sec=start_sec,
-            revision=0,
-            sponsorblock_enabled=sponsorblock,
-            sponsor_segments=segments,
-            skipped_segments=skipped,
-            device_target=device_target,
-            video_headers=info.streams.video_headers,
-            audio_headers=info.streams.audio_headers,
-            video_filesize=info.streams.video_filesize,
-            audio_filesize=info.streams.audio_filesize,
-        )
-        self._store_session(session)
-        self._active_session = session
-        self._init_health(session)
+        async with self._cast_lock:
+            if cast_seq != self._cast_seq:
+                raise ValueError("投屏已被取消或替换")
 
-        lan_stream_url = self._build_stream_url(session)
-        cast_kwargs: dict[str, Any] = {
-            "title": session.title,
-            "mime_type": session.mime_type,
-            "poster_url": session.thumbnail or None,
-            "source_type": "youtube",
-            "virtual_offset": 0.0 if use_hls else session.start_sec,
-            "virtual_duration": session.duration if session.duration > 0 else None,
-            "extra": self._session_extra(session),
-        }
-        if use_hls and session.start_sec > 1.0:
-            cast_kwargs["start_position"] = session.start_sec
-        if device_target:
-            cast_kwargs["device_target"] = device_target
+            start_sec = 0.0
+            skipped: set[str] = set()
+            if previous:
+                status = (
+                    dlna_controller.get_status(device_target=device_target)
+                    if device_target
+                    else dlna_controller.get_status()
+                )
+                if (
+                    self._active_session is not previous
+                    or info.video_id != previous.video_id
+                    or previous.session_id not in status.get("media", {}).get("url", "")
+                ):
+                    raise ValueError("投屏会话已变化，已取消切换")
+                if QUALITY_HEIGHT_LIMITS[quality] not in (None, tier):
+                    raise ValueError("当前视频不提供所选画质")
+                start_sec = max(0.0, float(status.get("position") or 0))
+                if info.duration:
+                    start_sec = min(start_sec, max(0.0, info.duration - 1))
+                skipped = previous.skipped_segments.copy()
+            elif start_position > 0.0 and (
+                resume_pos := normalize_resume_position(start_position, info.duration)
+            ) > 0.0:
+                start_sec = resume_pos
+            elif sponsorblock and segments:
+                opening = find_matching_sponsor_segment(0.2, segments)
+                if opening is not None and opening.start <= 0.5 and opening.end > 1.0:
+                    start_sec = opening.end
+                    skipped.add(opening.key)
+                    logger.info(
+                        "SponsorBlock auto-skipping opening %s segment (0.0s -> %.1fs)",
+                        opening.category,
+                        opening.end,
+                    )
 
-        try:
-            if use_hls:
-                self._warm_task = asyncio.create_task(self._warm_hls(session))
-            else:
-                mux = await self._open_mux(session, start_sec, claim=False)
-                self._warm_task = asyncio.create_task(self._expire_unclaimed(mux))
-            startup.mark(session_id, "dlna_start")
-            status = await dlna_controller.cast_url(lan_stream_url, **cast_kwargs)
-            startup.mark(session_id, "dlna_return")
-        except (Exception, asyncio.CancelledError):
-            if self._active_session is session:
-                await self.stop_current_stream()
-            raise
+            await self.stop_current_stream()
+            resolved_title = (title or "").strip() or info.title
+            session = YouTubeStreamSession(
+                session_id=session_id,
+                source_url=info.url,
+                video_id=info.video_id,
+                title=resolved_title,
+                quality=quality,
+                thumbnail=(info.thumbnail or (poster_url or "").strip()),
+                duration=info.duration,
+                video_url=info.streams.video_url,
+                audio_url=info.streams.audio_url,
+                is_adaptive=info.streams.is_adaptive,
+                video_codec=info.streams.video_codec,
+                audio_codec=info.streams.audio_codec,
+                resolution=info.streams.resolution,
+                container=container,
+                mime_type=mime_type,
+                mode=mode,
+                route=route,
+                proxy_url=resolved_proxy,
+                height=tier,
+                tbr_kbps=info.streams.tbr,
+                audio_kbps=info.streams.audio_kbps,
+                available_heights=sorted({quality_height(h) for h in info.available_heights} | {tier}, reverse=True),
+                startup=startup,
+                hls_segment_count=hls_seg_count,
+                start_sec=start_sec,
+                revision=0,
+                sponsorblock_enabled=sponsorblock,
+                sponsor_segments=segments,
+                skipped_segments=skipped,
+                device_target=device_target,
+                video_headers=info.streams.video_headers,
+                audio_headers=info.streams.audio_headers,
+                video_filesize=info.streams.video_filesize,
+                audio_filesize=info.streams.audio_filesize,
+            )
+            self._store_session(session)
+            self._active_session = session
+            self._init_health(session)
 
-        if self._active_session is not session:
-            raise ValueError("投屏已被取消或替换")
-        self.note_tv_status(status)
-        self._start_watcher(session)
-        enriched = dict(status)
-        enriched["stream_health"] = self.get_stream_health()
-        return enriched
+            lan_stream_url = self._build_stream_url(session)
+            cast_kwargs: dict[str, Any] = {
+                "title": session.title,
+                "mime_type": session.mime_type,
+                "poster_url": session.thumbnail or None,
+                "source_type": "youtube",
+                "virtual_offset": 0.0 if use_hls else session.start_sec,
+                "virtual_duration": session.duration if session.duration > 0 else None,
+                "extra": self._session_extra(session),
+            }
+            if use_hls and session.start_sec > 1.0:
+                cast_kwargs["start_position"] = session.start_sec
+            if device_target:
+                cast_kwargs["device_target"] = device_target
+
+            try:
+                if use_hls:
+                    self._warm_task = asyncio.create_task(self._warm_hls(session))
+                else:
+                    mux = await self._open_mux(session, start_sec, claim=False)
+                    self._warm_task = asyncio.create_task(self._expire_unclaimed(mux))
+                startup.mark(session_id, "dlna_start")
+                status = await dlna_controller.cast_url(lan_stream_url, **cast_kwargs)
+                startup.mark(session_id, "dlna_return")
+            except (Exception, asyncio.CancelledError):
+                if self._active_session is session:
+                    await self.stop_current_stream()
+                raise
+
+            if self._active_session is not session:
+                raise ValueError("投屏已被取消或替换")
+            self.note_tv_status(status)
+            self._start_watcher(session)
+            enriched = dict(status)
+            enriched["stream_health"] = self.get_stream_health()
+            return enriched
 
 
 youtube_engine = YouTubeEngine()
@@ -272,24 +287,3 @@ youtube_engine = YouTubeEngine()
 def get_youtube_engine() -> YouTubeEngine:
     """FastAPI dependency returning the process-wide YouTubeEngine."""
     return youtube_engine
-
-
-async def handle_virtual_seek(
-    seconds: float,
-    *,
-    device_target: str | None = None,
-) -> dict[str, Any] | None:
-    """Module-level convenience hook for `main.py` / `dlna_controller` virtual seek."""
-    return await youtube_engine.handle_virtual_seek(seconds, device_target=device_target)
-
-
-async def handle_virtual_seek_relative(
-    delta_seconds: float,
-    *,
-    device_target: str | None = None,
-) -> dict[str, Any] | None:
-    """Module-level convenience hook for relative virtual seek."""
-    return await youtube_engine.handle_virtual_seek_relative(
-        delta_seconds,
-        device_target=device_target,
-    )

@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
+
+import httpx
 
 from backend.network.cache import RouteDecision
 from backend.proxy.manager import ProxyManager
+from backend.sniff.models import SsrfBlockedError
+from tests.proxy.client import proxy_test_client
 from tests.proxy.hls.upstream import (
     MASTER_M3U8,
     VARIANT_M3U8,
@@ -106,6 +110,137 @@ class TestProxyManagerRouting(unittest.TestCase):
             self.assertTrue(info["is_master"])
             self.assertTrue(info["has_separate_audio"])
             self.assertIn("#EXT-X-MEDIA:TYPE=AUDIO", info["manifest_text"])
+
+        asyncio.run(_run())
+
+    def test_ssrf_blocks_loopback_private_and_302_redirect_by_default(self) -> None:
+        mgr = ProxyManager()
+        with proxy_test_client(mgr) as client:
+            for blocked_url in (
+                "http://127.0.0.1:8000/api/logs",
+                "http://localhost:8090/stream",
+                "http://192.168.1.1/index.m3u8",
+            ):
+                r_cast = client.post("/api/cast/proxy", json={"url": blocked_url, "format": "hls"})
+                self.assertEqual(r_cast.status_code, 400, blocked_url)
+
+                r_get = client.get("/api/proxy/inspect-hls", params={"url": blocked_url})
+                self.assertEqual(r_get.status_code, 400, blocked_url)
+
+                r_post = client.post("/api/proxy/inspect-hls", json={"url": blocked_url})
+                self.assertEqual(r_post.status_code, 400, blocked_url)
+
+            # 302 redirect from a public URL to 127.0.0.1 must be blocked with 400
+            seen_urls: list[str] = []
+
+            def redirect_handler(request: httpx.Request) -> httpx.Response:
+                seen_urls.append(str(request.url))
+                if str(request.url) == "https://public.example.com/start.m3u8":
+                    return httpx.Response(302, headers={"Location": "http://127.0.0.1:8000/api/logs"})
+                return httpx.Response(200, text="SECRET_LOG")
+
+            def _mock_client(*_a, **_kw) -> httpx.AsyncClient:
+                return httpx.AsyncClient(transport=httpx.MockTransport(redirect_handler), follow_redirects=False)
+
+            direct_route = RouteDecision(use_proxy=False, proxy_url=None, route="direct", reason="test")
+            with (
+                patch("backend.proxy.routes.validate_public_http_url_async", new=AsyncMock(return_value="https://public.example.com/start.m3u8")),
+                patch("backend.proxy.handlers.m3u8.select_http_route", new=AsyncMock(return_value=direct_route)),
+                patch.object(mgr, "_build_client", side_effect=_mock_client),
+            ):
+                r_redir = client.get("/api/proxy/inspect-hls", params={"url": "https://public.example.com/start.m3u8"})
+            self.assertEqual(r_redir.status_code, 400)
+            self.assertEqual(seen_urls, ["https://public.example.com/start.m3u8"])
+
+        async def _verify_direct_redirect_ssrf() -> None:
+            mgr2 = ProxyManager()
+            async with httpx.AsyncClient(
+                transport=httpx.MockTransport(
+                    lambda _req: httpx.Response(302, headers={"Location": "http://127.0.0.1:8000/api/logs"})
+                ),
+                follow_redirects=False,
+            ) as http_client:
+                with self.assertRaises(SsrfBlockedError):
+                    await mgr2._send_with_redirects(http_client, "GET", "https://public.example.com/a.m3u8", {})
+
+        asyncio.run(_verify_direct_redirect_ssrf())
+
+    def test_redirect_strips_cookie_and_authorization_on_origin_change_or_downgrade(self) -> None:
+        async def _run() -> None:
+            mgr = ProxyManager()
+
+            async def _trace(start_url: str, target_url: str, headers: dict[str, str]) -> dict[str, str]:
+                captured: list[dict[str, str]] = []
+
+                def handler(request: httpx.Request) -> httpx.Response:
+                    captured.append({k.lower(): v for k, v in request.headers.items()})
+                    if len(captured) == 1:
+                        return httpx.Response(302, headers={"Location": target_url})
+                    return httpx.Response(200, text="ok")
+
+                async with httpx.AsyncClient(
+                    transport=httpx.MockTransport(handler), follow_redirects=False
+                ) as http_client:
+                    with patch(
+                        "backend.proxy.manager.validate_public_http_url_async",
+                        new=AsyncMock(side_effect=lambda u, **_: u),
+                    ):
+                        resp = await mgr._send_with_redirects(http_client, "GET", start_url, headers)
+                        self.assertEqual(resp.status_code, 200)
+                return captured[1]
+
+            orig_headers = {
+                "Cookie": "sid=secret",
+                "Authorization": "Bearer topsecret",
+                "Referer": "https://origin.example.com/watch",
+                "User-Agent": "TestAgent/1.0",
+            }
+
+            # 1) Same origin (explicit :443 matches default https) -> retains Cookie & Authorization
+            same = await _trace(
+                "https://origin.example.com/a.m3u8",
+                "https://origin.example.com:443/b.m3u8",
+                orig_headers,
+            )
+            self.assertEqual(same.get("cookie"), "sid=secret")
+            self.assertEqual(same.get("authorization"), "Bearer topsecret")
+
+            # 2) Cross-host redirect -> strips Cookie & Authorization (case-insensitively), keeps Referer/UA
+            mixed_case = {
+                "cookie": "sid=secret",
+                "aUtHoRiZaTiOn": "Bearer topsecret",
+                "Referer": "https://origin.example.com/watch",
+                "User-Agent": "TestAgent/1.0",
+            }
+            cross_host = await _trace(
+                "https://origin.example.com/a.m3u8",
+                "https://cdn.other.example/b.m3u8",
+                mixed_case,
+            )
+            self.assertNotIn("cookie", cross_host)
+            self.assertNotIn("authorization", cross_host)
+            self.assertEqual(cross_host.get("referer"), "https://origin.example.com/watch")
+            self.assertEqual(cross_host.get("user-agent"), "TestAgent/1.0")
+            # Caller headers dict must not be mutated
+            self.assertIn("cookie", mixed_case)
+
+            # 3) HTTPS -> HTTP downgrade on same host -> strips Cookie & Authorization
+            downgrade = await _trace(
+                "https://origin.example.com/a.m3u8",
+                "http://origin.example.com/b.m3u8",
+                orig_headers,
+            )
+            self.assertNotIn("cookie", downgrade)
+            self.assertNotIn("authorization", downgrade)
+
+            # 4) Port change -> strips Cookie & Authorization
+            diff_port = await _trace(
+                "https://origin.example.com:8443/a.m3u8",
+                "https://origin.example.com:9443/b.m3u8",
+                orig_headers,
+            )
+            self.assertNotIn("cookie", diff_port)
+            self.assertNotIn("authorization", diff_port)
 
         asyncio.run(_run())
 

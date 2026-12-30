@@ -10,12 +10,14 @@ import shutil
 import tempfile
 import time
 from typing import Any, Literal
+from urllib.parse import urlparse
 
 import httpx
 import yt_dlp
 
 from backend.network.cache import invalidate_http_route
 from backend.network.router import select_http_route
+from backend.sniff.models import validate_public_http_url_async
 from backend.youtube.extract.formats import (
     _has_audio,
     _has_video,
@@ -40,8 +42,35 @@ from backend.youtube.models import (
 
 logger = logging.getLogger("sniffcast.youtube")
 
+_ALLOWED_YOUTUBE_HOSTS = frozenset({
+    "youtube.com",
+    "youtu.be",
+    "m.youtube.com",
+    "music.youtube.com",
+    "youtube-nocookie.com",
+})
+
 _extract_info_cache: dict[tuple[str, str], _CachedVideoInfo] = {}
 _extract_info_inflight: dict[tuple[str, str], asyncio.Task[dict[str, Any]]] = {}
+
+
+def is_valid_youtube_url(url: str) -> bool:
+    """Return True when `url` is an http(s) URL hosted on an official YouTube domain."""
+    parsed = urlparse((url or "").strip())
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+        return False
+    host = (parsed.hostname or "").lower().rstrip(".")
+    if host.startswith("www."):
+        host = host[4:]
+    return host in _ALLOWED_YOUTUBE_HOSTS
+
+
+async def validate_youtube_url_async(url: str) -> str:
+    """Validate that `url` is a public http(s) YouTube URL (SSRF + host allowlist)."""
+    clean = await validate_public_http_url_async(url)
+    if not is_valid_youtube_url(clean):
+        raise ValueError("仅支持有效的 YouTube 视频链接 (youtube.com / youtu.be)")
+    return clean
 
 
 def clear_extract_info_cache() -> None:
@@ -203,9 +232,7 @@ async def extract_video_info(
     extract_timeout: float = YOUTUBE_EXTRACT_TIMEOUT_SEC,
 ) -> YouTubeVideoInfo:
     """Extract ad-free YouTube stream URLs in a worker thread using yt-dlp."""
-    clean_url = (url or "").strip()
-    if not clean_url.startswith(("http://", "https://")):
-        raise ValueError("YouTube 链接必须以 http:// 或 https:// 开头")
+    clean_url = await validate_youtube_url_async(url)
 
     resolved_proxy, _route = await _resolve_youtube_route(proxy_url)
     try:

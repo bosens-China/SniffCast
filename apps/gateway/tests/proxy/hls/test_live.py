@@ -45,7 +45,7 @@ class TestLiveProxyIntegration(unittest.TestCase):
         cls.server.server_close()
 
     def setUp(self) -> None:
-        self.manager = ProxyManager()
+        self.manager = ProxyManager(allow_local_urls=True)
         self.client = self.enterContext(proxy_test_client(self.manager))
         with self.upstream_state.lock:
             self.upstream_state.requests.clear()

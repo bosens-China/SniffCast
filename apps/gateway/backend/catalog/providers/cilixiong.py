@@ -389,7 +389,3 @@ def parse_cilixiong_detail_html(page_html: str) -> tuple[list[CatalogMagnetItem]
 
 async def fetch_cilixiong_detail(detail_url: str, base_url: str) -> tuple[list[CatalogMagnetItem], CilixiongDetailMetadata]:
     return parse_cilixiong_detail_html(await fetch_html(detail_url, headers={"Referer": f"{base_url}/"}))
-
-
-async def fetch_cilixiong_detail_magnets(detail_url: str, base_url: str) -> list[CatalogMagnetItem]:
-    return parse_cilixiong_detail_magnets_html(await fetch_html(detail_url, headers={"Referer": f"{base_url}/"}))

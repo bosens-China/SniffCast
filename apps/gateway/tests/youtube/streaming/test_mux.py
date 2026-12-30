@@ -262,6 +262,127 @@ class TestEngineVirtualSeekAndLifecycle(unittest.IsolatedAsyncioTestCase):
         new_proc.terminate.assert_called_once()
         await engine.stop()
 
+    async def test_concurrent_cast_youtube_serializes_handoff_and_drops_stale_cast(self) -> None:
+        engine = YouTubeEngine()
+        await engine.start()
+
+        def _make_info(vid: str, title: str) -> YouTubeVideoInfo:
+            return YouTubeVideoInfo(
+                video_id=vid,
+                url=f"https://www.youtube.com/watch?v={vid}",
+                title=title,
+                uploader="Creator",
+                duration=120.0,
+                thumbnail="",
+                requested_quality="1080p",
+                streams=SelectedStreams(
+                    video_url=f"https://rr.example/{vid}.mp4",
+                    audio_url=None,
+                    is_adaptive=False,
+                    video_format_id="137",
+                    audio_format_id=None,
+                    video_codec="avc1.640028",
+                    audio_codec="mp4a.40.2",
+                    width=1920,
+                    height=1080,
+                    fps=30.0,
+                    tbr=4000.0,
+                    protocol="https",
+                ),
+                available_heights=[1080],
+            )
+
+        # Scenario 1: older cast A finishes extraction AFTER newer cast B already cast -> A must be rejected
+        release_a = asyncio.Event()
+        cast_urls_seen: list[str] = []
+
+        async def _extract(url: str, **_kw: Any) -> YouTubeVideoInfo:
+            if "vidAAAAAAA1" in url:
+                await release_a.wait()
+                return _make_info("vidAAAAAAA1", "Video A")
+            return _make_info("vidBBBBBBB2", "Video B")
+
+        async def _cast_url(lan_url: str, **kwargs: Any) -> dict[str, Any]:
+            # Session referenced by lan_url MUST exist in engine._sessions during cast_url
+            sid = lan_url.split("/api/youtube/hls/")[1].split("/")[0]
+            self.assertIsNotNone(engine.get_session(sid))
+            cast_urls_seen.append(kwargs["title"])
+            return {"connected": True, "transport_state": "PLAYING", "media": {"url": lan_url, "source_type": "youtube"}}
+
+        direct_route = RouteDecision(use_proxy=False, proxy_url=None, route="direct", reason="test")
+        with (
+            patch("backend.youtube.extract.extractor.select_http_route", new=AsyncMock(return_value=direct_route)),
+            patch("backend.youtube.extract.extractor.extract_video_info", side_effect=_extract),
+            patch("backend.youtube.extract.extractor.fetch_sponsorblock_segments", new=AsyncMock(return_value=[])),
+            patch.object(engine, "_warm_hls", new=AsyncMock()),
+            patch("backend.dlna.controller.dlna_controller.cast_url", side_effect=_cast_url),
+        ):
+            task_a = asyncio.create_task(
+                engine.cast_youtube("https://www.youtube.com/watch?v=vidAAAAAAA1", quality="1080p", sponsorblock=False)
+            )
+            await asyncio.sleep(0.01)
+            res_b = await engine.cast_youtube(
+                "https://www.youtube.com/watch?v=vidBBBBBBB2", quality="1080p", sponsorblock=False
+            )
+            self.assertEqual(res_b["transport_state"], "PLAYING")
+            release_a.set()
+            with self.assertRaises(ValueError):
+                await task_a
+
+        self.assertEqual(cast_urls_seen, ["Video B"])
+        active = engine.get_active_session()
+        self.assertIsNotNone(active)
+        assert active is not None
+        self.assertEqual(active.video_id, "vidBBBBBBB2")
+
+        # Scenario 2: cast C is mid-DLNA cast_url while cast D arrives -> lock prevents D deleting C before C returns
+        c_in_dlna = asyncio.Event()
+        release_c_dlna = asyncio.Event()
+        session_alive_at_dlna_return: list[bool] = []
+        dlna_order: list[str] = []
+
+        async def _slow_dlna(lan_url: str, **kwargs: Any) -> dict[str, Any]:
+            sid = lan_url.split("/api/youtube/hls/")[1].split("/")[0]
+            if kwargs["title"] == "Video C":
+                c_in_dlna.set()
+                await release_c_dlna.wait()
+            session_alive_at_dlna_return.append(engine.get_session(sid) is not None)
+            dlna_order.append(kwargs["title"])
+            return {"connected": True, "transport_state": "PLAYING", "media": {"url": lan_url, "source_type": "youtube"}}
+
+        async def _extract_cd(url: str, **_kw: Any) -> YouTubeVideoInfo:
+            if "vidCCCCCCC3" in url:
+                return _make_info("vidCCCCCCC3", "Video C")
+            return _make_info("vidDDDDDDD4", "Video D")
+
+        with (
+            patch("backend.youtube.extract.extractor.select_http_route", new=AsyncMock(return_value=direct_route)),
+            patch("backend.youtube.extract.extractor.extract_video_info", side_effect=_extract_cd),
+            patch("backend.youtube.extract.extractor.fetch_sponsorblock_segments", new=AsyncMock(return_value=[])),
+            patch.object(engine, "_warm_hls", new=AsyncMock()),
+            patch("backend.dlna.controller.dlna_controller.cast_url", side_effect=_slow_dlna),
+        ):
+            task_c = asyncio.create_task(
+                engine.cast_youtube("https://www.youtube.com/watch?v=vidCCCCCCC3", quality="1080p", sponsorblock=False)
+            )
+            await asyncio.wait_for(c_in_dlna.wait(), timeout=2.0)
+            task_d = asyncio.create_task(
+                engine.cast_youtube("https://www.youtube.com/watch?v=vidDDDDDDD4", quality="1080p", sponsorblock=False)
+            )
+            await asyncio.sleep(0.02)
+            # While C is inside _cast_lock, D must wait and C's session must remain alive
+            self.assertEqual(dlna_order, [])
+            release_c_dlna.set()
+            await asyncio.gather(task_c, task_d)
+
+        self.assertEqual(session_alive_at_dlna_return, [True, True])
+        self.assertEqual(dlna_order, ["Video C", "Video D"])
+        final_active = engine.get_active_session()
+        self.assertIsNotNone(final_active)
+        assert final_active is not None
+        self.assertEqual(final_active.video_id, "vidDDDDDDD4")
+        await engine.stop()
+
 
 class TestYouTubeStreamHealth(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:

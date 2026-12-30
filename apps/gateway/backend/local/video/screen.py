@@ -12,7 +12,13 @@ from fastapi import HTTPException, Response
 
 from backend.core.config import config_manager
 from backend.core.http import HLS_MIME_TYPE, dlna_headers
-from backend.core.process import CREATE_NO_WINDOW, env_without_proxy
+from backend.core.process import (
+    close_pipes,
+    env_without_proxy,
+    returncode,
+    spawn,
+    terminate,
+)
 from backend.local.video.compatibility import Presentation, presentation
 
 SECONDS = 6
@@ -35,20 +41,23 @@ def source(token: str) -> list[str]:
     ]
 
 
-async def run(cmd: list[str], timeout: int) -> bytes:
+async def run(cmd: list[str], timeout: float) -> bytes:
     async with workers:
-        result = await asyncio.to_thread(
-            subprocess.run,
-            cmd,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            check=True,
-            timeout=timeout,
-            env=env_without_proxy(),
-            creationflags=CREATE_NO_WINDOW,
-        )
-    return result.stdout
+        proc = await spawn(cmd, stdout_pipe=True, env=env_without_proxy())
+        try:
+            if isinstance(proc, subprocess.Popen):
+                stdout, _ = await asyncio.wait_for(asyncio.to_thread(proc.communicate), timeout=timeout)
+            else:
+                stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+        except TimeoutError as exc:
+            raise subprocess.TimeoutExpired(cmd, timeout) from exc
+        finally:
+            await terminate(proc)
+            close_pipes(proc)
+        code = returncode(proc)
+        if code != 0:
+            raise subprocess.CalledProcessError(code if code is not None else -1, cmd, output=stdout)
+        return stdout or b""
 
 
 def video_filter(plan: Presentation) -> str:
