@@ -19,6 +19,7 @@ import {
 } from "@sniffcast/shared";
 import { Button } from "@sniffcast/ui/button";
 import { cn } from "@sniffcast/ui/utils";
+import type { RequireDeviceFn } from "@/modules/devices/helpers";
 import { remoteApi } from "@/modules/hooks/client";
 import { ResponsiveModal } from "@/modules/viewport/ResponsiveModal";
 import { useViewport } from "@/modules/viewport/useViewport";
@@ -28,11 +29,12 @@ import { UploadProgressCard } from "./UploadProgressCard";
 interface Props {
   device: DlnaDevice | null;
   onSelectDevice: () => void;
+  onRequireDevice?: RequireDeviceFn;
   onCastSuccess: (status: PlaybackStatus, expand?: boolean) => void;
   onToast: (message: string, isError?: boolean) => void;
 }
 
-export function LocalCastDialog({ device, onSelectDevice, onCastSuccess, onToast }: Props) {
+export function LocalCastDialog({ device, onSelectDevice, onRequireDevice, onCastSuccess, onToast }: Props) {
   const { isDesktop } = useViewport();
   const isTouch = !isDesktop;
   const [open, setOpen] = useState(false);
@@ -98,8 +100,20 @@ export function LocalCastDialog({ device, onSelectDevice, onCastSuccess, onToast
     onSelectDevice();
   }
 
-  async function cast(name: string, input: File | LocalSource) {
-    if (!device) return selectDevice();
+  async function cast(name: string, input: File | LocalSource, resolvedDevice?: DlnaDevice) {
+    const targetDevice = resolvedDevice ?? device;
+    if (!targetDevice) {
+      setOpen(false);
+      if (onRequireDevice) {
+        onRequireDevice((nextDev) => {
+          if (input instanceof File) setOpen(true);
+          void cast(name, input, nextDev);
+        }, name);
+      } else {
+        onSelectDevice();
+      }
+      return;
+    }
     if (busy) return;
     setBusy(name);
     setError("");
@@ -111,7 +125,7 @@ export function LocalCastDialog({ device, onSelectDevice, onCastSuccess, onToast
         if (!progressive) setProgress(null);
         const status = await remoteApi.castLocal({
           ...source,
-          device_target: device.location,
+          device_target: targetDevice.location,
           fit_portrait: fitPortrait,
         });
         if (controller.signal.aborted) return;
@@ -266,7 +280,7 @@ export function LocalCastDialog({ device, onSelectDevice, onCastSuccess, onToast
               <div className="grid gap-3 sm:grid-cols-2">
                 <button
                   type="button"
-                  onClick={() => (device ? picker.current?.click() : selectDevice())}
+                  onClick={() => picker.current?.click()}
                   className="flex min-h-22 w-full cursor-pointer items-center gap-3.5 rounded-2xl border border-border bg-card p-4 text-left transition-colors active:bg-muted/80 hover:bg-muted/50"
                 >
                   <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground">
@@ -339,7 +353,7 @@ export function LocalCastDialog({ device, onSelectDevice, onCastSuccess, onToast
           <>
             <button
               type="button"
-              onClick={() => (device ? picker.current?.click() : selectDevice())}
+              onClick={() => picker.current?.click()}
               className="flex w-full cursor-pointer items-center gap-3 rounded-xl border border-border p-3 text-left transition-colors hover:bg-muted/60"
             >
               <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">

@@ -29,6 +29,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@sniffcast/ui/select";
+import type { RequireDeviceFn } from "@/modules/devices/helpers";
 import { remoteApi } from "@/modules/hooks/client";
 import {
   MASTER_VARIANT_VALUE,
@@ -47,7 +48,7 @@ interface SniffMediaSectionProps {
   customPoster?: string;
   status: PlaybackStatus | null;
   hasSelectedDevice: boolean;
-  onRequireDevice: () => void;
+  onRequireDevice: RequireDeviceFn;
   onCastSuccess: (status: PlaybackStatus) => void;
   onOpenRemote: () => void;
   onToast: (message: string, isError?: boolean) => void;
@@ -114,9 +115,12 @@ export function SniffMediaSection({
     }
   };
 
-  const handleCast = async (item: SniffedMedia) => {
-    if (!hasSelectedDevice) {
-      onRequireDevice();
+  const handleCast = async (item: SniffedMedia, skipDeviceCheck = false) => {
+    if (!skipDeviceCheck && !hasSelectedDevice) {
+      onRequireDevice(
+        () => { void handleCast(item, true); },
+        customTitle.trim() || item.title
+      );
       return;
     }
     const selectedValue = resolveSelectedVariantValue(

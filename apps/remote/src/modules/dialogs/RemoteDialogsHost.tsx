@@ -1,4 +1,4 @@
-import type { PlaybackStatus } from "@sniffcast/shared";
+import type { DlnaDevice, PlaybackStatus } from "@sniffcast/shared";
 import type { SourceConnectivityState } from "@/modules/connectivity/useSourceConnectivity";
 import type { useRemoteGateway } from "@/modules/hooks/useRemoteGateway";
 import type { useTorrServerGate } from "@/modules/hooks/useTorrServerGate";
@@ -19,6 +19,9 @@ interface RemoteDialogsHostProps {
   torrGate: TorrGateController;
   devicesOpen: boolean;
   onDevicesOpenChange: (open: boolean) => void;
+  pendingCastLabel?: string;
+  onCancelPendingCast?: () => void;
+  onDeviceReady?: (device: DlnaDevice) => void;
   capsOpen: boolean;
   onCapsOpenChange: (open: boolean) => void;
   settingsOpen: boolean;
@@ -35,6 +38,9 @@ export function RemoteDialogsHost({
   torrGate,
   devicesOpen,
   onDevicesOpenChange,
+  pendingCastLabel,
+  onCancelPendingCast,
+  onDeviceReady,
   capsOpen,
   onCapsOpenChange,
   settingsOpen,
@@ -52,6 +58,9 @@ export function RemoteDialogsHost({
         devices={gateway.devices}
         selectedDevice={gateway.selectedDevice}
         connected={gateway.devicesConnected}
+        pendingCastLabel={pendingCastLabel}
+        onCancelPendingCast={onCancelPendingCast}
+        onDeviceReady={onDeviceReady}
         onDevicesUpdated={gateway.updateDevicesState}
         onStatusUpdated={gateway.applyPlaybackStatus}
         onCastSuccess={onCastSuccess}

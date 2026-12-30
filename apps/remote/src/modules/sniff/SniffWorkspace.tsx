@@ -10,6 +10,7 @@ import { Card, CardContent } from "@sniffcast/ui/card";
 import { Input } from "@sniffcast/ui/input";
 import { cn } from "@sniffcast/ui/utils";
 import { classifySmartInput, normalizeDirectInput } from "@/modules/catalog/helpers";
+import type { RequireDeviceFn } from "@/modules/devices/helpers";
 import { canReadClipboard, parseLaunchIntent, readClipboardText } from "@/modules/pwa/helpers";
 import { useViewport } from "@/modules/viewport/useViewport";
 import { getSniffInputKindLabel, isSniffJobActive } from "./helpers";
@@ -37,7 +38,7 @@ interface SniffWorkspaceProps {
   onRequireTorrServer?: (label: string, onReady: () => void) => void;
   onOpenAuth: (url?: string) => Promise<void>;
   onCompleteAuth: (retryUrl?: string) => Promise<void>;
-  onRequireDevice: () => void;
+  onRequireDevice: RequireDeviceFn;
   onCastSuccess: (status: PlaybackStatus) => void;
   onOpenRemote: () => void;
   onToast: (message: string, isError?: boolean) => void;

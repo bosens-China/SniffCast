@@ -105,7 +105,7 @@ export function DesktopPlayerBar({
             className="h-7 px-2 text-[11px] font-medium text-muted-foreground tabular-nums hover:text-foreground"
             disabled={ctrl.controlsDisabled || ctrl.busyAction === "rel_-30"}
             onClick={() => void ctrl.seekRelative(-30)}
-            title="后退 30 秒 (Shift+←)"
+            title="后退 30 秒"
           >
             -30s
           </Button>
@@ -116,7 +116,7 @@ export function DesktopPlayerBar({
             className="h-7 px-2 text-[11px] font-medium text-muted-foreground tabular-nums hover:text-foreground"
             disabled={ctrl.controlsDisabled || ctrl.busyAction === "rel_-10"}
             onClick={() => void ctrl.seekRelative(-10)}
-            title="后退 10 秒 (←)"
+            title="后退 10 秒"
           >
             -10s
           </Button>
@@ -128,7 +128,7 @@ export function DesktopPlayerBar({
             disabled={ctrl.controlsDisabled || ctrl.busyAction === "toggle"}
             onClick={() => void ctrl.togglePlay()}
             aria-label={ctrl.isPlaying ? "暂停" : "播放"}
-            title={ctrl.isPlaying ? "暂停 (Space)" : "播放 (Space)"}
+            title={ctrl.isPlaying ? "暂停" : "播放"}
           >
             {ctrl.isPlaying ? (
               <Pause className="size-4 fill-current" />
@@ -143,7 +143,7 @@ export function DesktopPlayerBar({
             className="h-7 px-2 text-[11px] font-medium text-muted-foreground tabular-nums hover:text-foreground"
             disabled={ctrl.controlsDisabled || ctrl.busyAction === "rel_10"}
             onClick={() => void ctrl.seekRelative(10)}
-            title="快进 10 秒 (→)"
+            title="快进 10 秒"
           >
             +10s
           </Button>
@@ -154,7 +154,7 @@ export function DesktopPlayerBar({
             className="h-7 px-2 text-[11px] font-medium text-muted-foreground tabular-nums hover:text-foreground"
             disabled={ctrl.controlsDisabled || ctrl.busyAction === "rel_30"}
             onClick={() => void ctrl.seekRelative(30)}
-            title="快进 30 秒 (Shift+→)"
+            title="快进 30 秒"
           >
             +30s
           </Button>
@@ -266,7 +266,7 @@ export function DesktopPlayerBar({
           disabled={ctrl.controlsDisabled || ctrl.busyAction === "mute"}
           onClick={() => void ctrl.toggleMute()}
           aria-label={ctrl.muted ? "取消静音" : "静音"}
-          title={ctrl.muted ? "取消静音 (M)" : "静音 (M)"}
+          title={ctrl.muted ? "取消静音" : "静音"}
         >
           <VolumeIcon className="size-3.5" />
         </Button>

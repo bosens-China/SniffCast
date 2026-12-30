@@ -47,6 +47,7 @@ interface TouchHeaderRowProps {
   historyCount: number;
   selectedDevice: DlnaDevice | null;
   devicesConnected: boolean;
+  scanningDevices?: boolean;
   authStatus: BrowserAuthStatus | null;
   themeMode: ThemeMode;
   onChangeTheme: (mode: ThemeMode) => void;
@@ -73,6 +74,7 @@ export function TouchHeaderRow({
   historyCount,
   selectedDevice,
   devicesConnected,
+  scanningDevices,
   authStatus,
   themeMode,
   onChangeTheme,
@@ -133,6 +135,7 @@ export function TouchHeaderRow({
         <DeviceInlineBar
           selectedDevice={selectedDevice}
           connected={devicesConnected}
+          scanning={scanningDevices}
           onOpenDrawer={onOpenDeviceDrawer}
           variant="compact"
         />

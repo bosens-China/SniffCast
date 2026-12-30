@@ -17,6 +17,11 @@ import {
   syncThemeColorMeta,
   triggerHaptic,
 } from "../src/modules/pwa/helpers.ts";
+import {
+  REMOTE_AUTO_SCAN_COOLDOWN_MS,
+  resolveScanOutcome,
+  shouldTriggerSilentScan,
+} from "../src/modules/devices/helpers.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, "../public");
@@ -347,4 +352,88 @@ test("PWA manifest and generated PNG icons have valid metadata and dimensions", 
     assert.equal(buf.readUInt32BE(16), w);
     assert.equal(buf.readUInt32BE(20), h);
   }
+});
+
+test("shouldTriggerSilentScan respects connection state, scanning flag, and cooldown", () => {
+  assert.equal(
+    shouldTriggerSilentScan({
+      hasSelectedDevice: false,
+      connected: false,
+      scanning: false,
+      lastAttemptAt: 0,
+      now: 1000,
+    }),
+    true
+  );
+  // Already connected -> skip silent scan
+  assert.equal(
+    shouldTriggerSilentScan({
+      hasSelectedDevice: true,
+      connected: true,
+      scanning: false,
+      lastAttemptAt: 0,
+      now: 1000,
+    }),
+    false
+  );
+  // Selected but disconnected -> allow silent scan after cooldown
+  assert.equal(
+    shouldTriggerSilentScan({
+      hasSelectedDevice: true,
+      connected: false,
+      scanning: false,
+      lastAttemptAt: 1000,
+      now: 1000 + REMOTE_AUTO_SCAN_COOLDOWN_MS - 1,
+    }),
+    false
+  );
+  assert.equal(
+    shouldTriggerSilentScan({
+      hasSelectedDevice: true,
+      connected: false,
+      scanning: false,
+      lastAttemptAt: 1000,
+      now: 1000 + REMOTE_AUTO_SCAN_COOLDOWN_MS,
+    }),
+    true
+  );
+  // Already scanning -> skip
+  assert.equal(
+    shouldTriggerSilentScan({
+      hasSelectedDevice: false,
+      connected: false,
+      scanning: true,
+      lastAttemptAt: 0,
+      now: 1000,
+    }),
+    false
+  );
+});
+
+test("resolveScanOutcome auto-casts for selected or single device and prompts for multiple/empty", () => {
+  const tvA = { udn: "u1", name: "TV A", model_name: "", manufacturer: "", location: "http://tv-a", ip: "192.168.1.2", has_av_transport: true, has_rendering_control: true, preferred: true };
+  const tvB = { udn: "u2", name: "TV B", model_name: "", manufacturer: "", location: "http://tv-b", ip: "192.168.1.3", has_av_transport: true, has_rendering_control: true, preferred: false };
+
+  assert.deepEqual(resolveScanOutcome({ devices: [tvA, tvB], selected: tvA }), {
+    action: "cast",
+    device: tvA,
+    needsSelect: false,
+  });
+  assert.deepEqual(resolveScanOutcome({ devices: [tvA], selected: null }), {
+    action: "cast",
+    device: tvA,
+    needsSelect: true,
+  });
+  assert.deepEqual(resolveScanOutcome({ devices: [tvA, tvB], selected: null }), {
+    action: "pick",
+    reason: "multiple",
+  });
+  assert.deepEqual(resolveScanOutcome({ devices: [], selected: null }), {
+    action: "pick",
+    reason: "empty",
+  });
+  assert.deepEqual(resolveScanOutcome(null), {
+    action: "pick",
+    reason: "empty",
+  });
 });

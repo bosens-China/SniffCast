@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { GatewayClient } from "@sniffcast/shared/client";
+import { DIRECT_UPLOAD_LIMIT, uploadAndCastLocal } from "@sniffcast/shared/local";
 import {
   buildHistoryOnlineCard,
   computeHistoryProgressPct,
@@ -206,4 +207,200 @@ test("isPortraitHistoryItem distinguishes catalog posters from YouTube landscape
     }),
     true
   );
+});
+
+function installMockUploadEnv(handler) {
+  const origXhr = globalThis.XMLHttpRequest;
+  const origFetch = globalThis.fetch;
+  const cancels = [];
+
+  globalThis.fetch = async (url, init) => {
+    cancels.push({ url: String(url), method: init?.method, headers: init?.headers });
+    return new Response(JSON.stringify({ ok: true }), { status: 200 });
+  };
+
+  class MockXMLHttpRequest {
+    constructor() {
+      this.headers = {};
+      this.upload = {};
+      this.status = 0;
+      this.response = null;
+      this.aborted = false;
+    }
+    open(method, url) {
+      this.method = method;
+      this.url = url;
+    }
+    setRequestHeader(name, value) {
+      this.headers[name] = value;
+    }
+    abort() {
+      this.aborted = true;
+      this.onabort?.();
+      this.onloadend?.();
+    }
+    send(body) {
+      queueMicrotask(async () => {
+        if (this.aborted) return;
+        try {
+          const res = await handler({
+            method: this.method,
+            url: this.url,
+            headers: this.headers,
+            body,
+            xhr: this,
+          });
+          if (this.aborted) return;
+          if (res?.progress != null) this.upload.onprogress?.({ loaded: res.progress });
+          this.status = res?.status ?? 200;
+          this.response = res?.response ?? {};
+          this.onload?.();
+          this.onloadend?.();
+        } catch {
+          if (!this.aborted) {
+            this.onerror?.();
+            this.onloadend?.();
+          }
+        }
+      });
+    }
+  }
+
+  globalThis.XMLHttpRequest = MockXMLHttpRequest;
+  return {
+    cancels,
+    restore() {
+      globalThis.XMLHttpRequest = origXhr;
+      globalThis.fetch = origFetch;
+    },
+  };
+}
+
+test("uploadAndCastLocal handles small direct upload and large progressive upload with tail_ready", async () => {
+  const requests = [];
+  const env = installMockUploadEnv(async ({ url, headers }) => {
+    requests.push({ url, headers });
+    if (url.endsWith("/api/local/upload")) {
+      return { progress: 12, response: { upload_id: "u_small" } };
+    }
+    if (url.endsWith("/api/local/start")) {
+      return { response: { upload_id: "u_big", writer: "w_secret", block: 1024, next: 0 } };
+    }
+    if (url.endsWith("/api/local/part/u_big/0")) {
+      return { progress: 1024, response: { playable: true, next: -1 } };
+    }
+    if (url.endsWith("/api/local/next/u_big")) {
+      const nextCalls = requests.filter((r) => r.url.endsWith("/api/local/next/u_big")).length;
+      if (nextCalls === 1) return { response: { playable: true, next: -1, tail_ready: true } };
+      return { response: { playable: true, next: 1, tail_ready: true } };
+    }
+    if (url.endsWith("/api/local/goal/u_big/all")) {
+      return { response: { ok: true } };
+    }
+    if (url.endsWith("/api/local/part/u_big/1")) {
+      return { progress: 1024, response: { playable: true, next: null } };
+    }
+    return { status: 404, response: { detail: "unexpected" } };
+  });
+
+  try {
+    const smallFile = new Blob(["hello world!"]);
+    smallFile.name = "clip.mp4";
+    const smallCasts = [];
+    const smallRes = await uploadAndCastLocal(
+      "http://gw",
+      smallFile,
+      new AbortController(),
+      () => {},
+      async (src) => { smallCasts.push(src); },
+      () => {},
+      () => {}
+    );
+    assert.equal(smallRes, "complete");
+    assert.deepEqual(smallCasts, [{ upload_id: "u_small" }]);
+    assert.equal(requests[0].headers["X-Media-Name"], "clip.mp4");
+
+    // Large progressive file (fake size > DIRECT_UPLOAD_LIMIT with lightweight slice)
+    const bigFile = {
+      name: "movie.mkv",
+      size: DIRECT_UPLOAD_LIMIT + 2048,
+      slice: () => new Blob([new Uint8Array(1024)]),
+    };
+    const bigCasts = [];
+    const tailStates = [];
+    let chooseGoal = null;
+    const bigRes = await uploadAndCastLocal(
+      "http://gw",
+      bigFile,
+      new AbortController(),
+      () => {},
+      async (src) => { bigCasts.push(src); },
+      (choose) => { chooseGoal = choose; },
+      (ready) => { tailStates.push(ready); }
+    );
+    assert.equal(bigRes, "complete");
+    assert.deepEqual(bigCasts, [{ upload_id: "u_big" }]);
+    assert.deepEqual(tailStates, [true]);
+    assert.equal(typeof chooseGoal, "function");
+    await chooseGoal("all");
+    assert.equal(env.cancels.length, 0);
+  } finally {
+    env.restore();
+  }
+});
+
+test("uploadAndCastLocal handles stopped status and cancel-on-abort vs remaining-after-tail-ready", async () => {
+  let mode = "stopped";
+  const env = installMockUploadEnv(async ({ url }) => {
+    if (url.endsWith("/api/local/start")) {
+      return { response: { upload_id: `u_${mode}`, writer: "w_key", block: 512, next: -1 } };
+    }
+    if (url.endsWith(`/api/local/next/u_stopped`)) {
+      return { response: { playable: true, next: -1, stopped: true } };
+    }
+    if (url.endsWith(`/api/local/next/u_tail`)) {
+      return { response: { playable: true, next: -1, tail_ready: true } };
+    }
+    return { status: 500, response: { detail: "boom" } };
+  });
+
+  try {
+    const fakeBig = {
+      name: "big.mp4",
+      size: DIRECT_UPLOAD_LIMIT + 1024,
+      slice: () => new Blob([new Uint8Array(512)]),
+    };
+
+    const stoppedRes = await uploadAndCastLocal(
+      "http://gw",
+      fakeBig,
+      new AbortController(),
+      () => {},
+      async () => {},
+      () => {},
+      () => {}
+    );
+    assert.equal(stoppedRes, "stopped");
+    assert.equal(env.cancels.length, 1);
+    assert.equal(env.cancels[0].url, "http://gw/api/local/cancel/u_stopped");
+
+    // Abort after tail_ready resolves cleanly as "remaining" without cancelling upload
+    mode = "tail";
+    const ctrl = new AbortController();
+    const tailRes = await uploadAndCastLocal(
+      "http://gw",
+      fakeBig,
+      ctrl,
+      () => {},
+      async () => {},
+      () => {},
+      (ready) => {
+        if (ready) ctrl.abort("detach");
+      }
+    );
+    assert.equal(tailRes, "remaining");
+    assert.equal(env.cancels.length, 1);
+  } finally {
+    env.restore();
+  }
 });

@@ -1,24 +1,28 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  GatewayError,
-  type BrowserAuthStatus,
-  type DlnaDevice,
-  type HistoryItem,
-  type PlaybackStatus,
-  type PowerStatus,
-  type SniffJobSnapshot,
-  type TorrServerStatus,
+import type {
+  BrowserAuthStatus,
+  DeviceListResponse,
+  DlnaDevice,
+  HistoryItem,
+  PlaybackStatus,
+  PowerStatus,
+  SniffJobSnapshot,
+  TorrServerStatus,
 } from "@sniffcast/shared";
 import { remoteApi } from "./client";
 import {
+  getWsReconnectDelayMs,
   isSniffJobActive,
+  isSniffJobNotFoundError,
   sendSniffSubscribe,
   shouldAcceptSniffJobUpdate,
+  shouldScheduleWsReconnect,
 } from "@/modules/sniff/helpers";
 import { subscribePageWakeUp } from "@/modules/pwa/helpers";
 
 type WsPayload =
   | { type: "status"; data: PlaybackStatus }
+  | { type: "devices"; data: DeviceListResponse }
   | { type: "sniff_job"; data: SniffJobSnapshot }
   | { type: "auth_browser"; data: BrowserAuthStatus }
   | { type: "torrserver_install"; data: TorrServerStatus }
@@ -32,6 +36,7 @@ export function useRemoteGateway(
   const [devices, setDevices] = useState<DlnaDevice[]>([]);
   const [selectedDevice, setSelectedDevice] = useState<DlnaDevice | null>(null);
   const [devicesConnected, setDevicesConnected] = useState(false);
+  const [devicesLoaded, setDevicesLoaded] = useState(false);
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [refreshingHistory, setRefreshingHistory] = useState(false);
   const [wsConnected, setWsConnected] = useState(false);
@@ -67,6 +72,8 @@ export function useRemoteGateway(
       setDevicesConnected(Boolean(data.connected));
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err), true);
+    } finally {
+      setDevicesLoaded(true);
     }
   }, [showToast]);
 
@@ -101,6 +108,7 @@ export function useRemoteGateway(
     let socket: WebSocket | null = null;
     let reconnectTimer: number | null = null;
     let pongTimer: number | null = null;
+    let reconnectAttempt = 0;
 
     const clearTimer = (id: number | null) => {
       if (id !== null) window.clearTimeout(id);
@@ -126,6 +134,7 @@ export function useRemoteGateway(
 
       ws.onopen = () => {
         if (disposed) return;
+        reconnectAttempt = 0;
         setWsConnected(true);
         sendSniffSubscribe(ws, activeJobIdRef.current);
       };
@@ -137,6 +146,11 @@ export function useRemoteGateway(
           const msg = JSON.parse(String(event.data)) as Partial<WsPayload>;
           if (msg.type === "status" && msg.data) {
             applyPlaybackStatus(msg.data);
+          } else if (msg.type === "devices" && msg.data) {
+            setDevices(msg.data.devices ?? []);
+            setSelectedDevice(msg.data.selected ?? null);
+            setDevicesConnected(Boolean(msg.data.connected));
+            setDevicesLoaded(true);
           } else if (msg.type === "sniff_job" && msg.data) {
             if (shouldAcceptSniffJobUpdate(activeJobIdRef.current, msg.data.job_id)) {
               setActiveJob(msg.data);
@@ -160,7 +174,10 @@ export function useRemoteGateway(
         if (disposed) return;
         setWsConnected(false);
         reconnectTimer = clearTimer(reconnectTimer);
-        reconnectTimer = window.setTimeout(connect, 2000);
+        if (!shouldScheduleWsReconnect(document.visibilityState)) return;
+        const delay = getWsReconnectDelayMs(reconnectAttempt);
+        reconnectAttempt += 1;
+        reconnectTimer = window.setTimeout(connect, delay);
       };
 
       ws.onerror = () => { ws.close(); };
@@ -168,6 +185,7 @@ export function useRemoteGateway(
 
     const forceReconnect = () => {
       if (disposed) return;
+      reconnectAttempt = 0;
       reconnectTimer = clearTimer(reconnectTimer);
       pongTimer = clearTimer(pongTimer);
       teardownSocket();
@@ -217,11 +235,7 @@ export function useRemoteGateway(
 
   const resetJobOnNotFound = useCallback(
     (err: unknown, jobId: string, message: string, isError: boolean) => {
-      if (
-        err instanceof GatewayError &&
-        err.status === 404 &&
-        activeJobIdRef.current === jobId
-      ) {
+      if (isSniffJobNotFoundError(err) && activeJobIdRef.current === jobId) {
         activeJobIdRef.current = null;
         setActiveJob(null);
         showToast(message, isError);
@@ -253,21 +267,11 @@ export function useRemoteGateway(
     };
 
     if (wsConnected) {
-      // Single sync on WS reconnect in case a frame was missed
       void poll();
-      return () => {
-        cancelled = true;
-      };
+      return () => { cancelled = true; };
     }
-
-    const interval = window.setInterval(() => {
-      void poll();
-    }, 1500);
-
-    return () => {
-      cancelled = true;
-      window.clearInterval(interval);
-    };
+    const interval = window.setInterval(() => { void poll(); }, 1500);
+    return () => { cancelled = true; window.clearInterval(interval); };
   }, [activeJobId, activeJobRunning, wsConnected, resetJobOnNotFound]);
 
   const startSniff = useCallback(
@@ -365,10 +369,7 @@ export function useRemoteGateway(
 
   const completeAuth = useCallback(
     async (retryUrl?: string) => {
-      if (
-        (await runAuthAction(() => remoteApi.completeBrowserAuth(), "已保存登录状态")) &&
-        retryUrl?.trim()
-      ) {
+      if ((await runAuthAction(() => remoteApi.completeBrowserAuth(), "已保存登录状态")) && retryUrl?.trim()) {
         await startSniff(retryUrl);
       }
     },
@@ -389,7 +390,7 @@ export function useRemoteGateway(
   );
 
   return {
-    status, devices, selectedDevice, devicesConnected, history, refreshingHistory,
+    status, devices, selectedDevice, devicesConnected, devicesLoaded, history, refreshingHistory,
     wsConnected, authStatus, torrserverStatus, activeJob, submittingJob, authBusy,
     applyPlaybackStatus, refreshStatus, reconnectNow, loadDevices, loadHistory, refreshAuthStatus,
     refreshTorrServerStatus, setTorrserverStatus, updateDevicesState,

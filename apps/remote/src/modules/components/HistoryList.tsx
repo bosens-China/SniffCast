@@ -8,6 +8,7 @@ import {
 import { Film, Globe, Loader2, Magnet, Play, Trash2, Youtube } from "lucide-react";
 import { Button } from "@sniffcast/ui/button";
 import { cn } from "@sniffcast/ui/utils";
+import type { RequireDeviceFn } from "@/modules/devices/helpers";
 import { remoteApi } from "@/modules/hooks/client";
 import { useViewport } from "@/modules/viewport/useViewport";
 import {
@@ -32,6 +33,8 @@ export interface ResumeOnlineHistoryPayload {
 
 interface HistoryListProps {
   items: HistoryItem[];
+  hasSelectedDevice?: boolean;
+  onRequireDevice?: RequireDeviceFn;
   onRefresh: () => void;
   onResumed: (status: PlaybackStatus) => void;
   onOpenCatalogContext?: (ctx: PlaybackCatalogContext) => void;
@@ -118,14 +121,14 @@ function HistoryCover({
 }
 
 export function HistoryList({
-  items, onRefresh, onResumed, onOpenCatalogContext, onResumeOnline, onToast, maxItems, layout = "grid",
+  items, hasSelectedDevice = true, onRequireDevice, onRefresh, onResumed, onOpenCatalogContext, onResumeOnline, onToast, maxItems, layout = "grid",
 }: HistoryListProps) {
   const { isDesktop } = useViewport();
   const isTouch = !isDesktop;
   const [busyId, setBusyId] = useState<string | null>(null);
   const visibleItems = maxItems && maxItems > 0 ? items.slice(0, maxItems) : items;
 
-  const handleResume = async (item: HistoryItem) => {
+  const handleResume = async (item: HistoryItem, skipDeviceCheck = false) => {
     const plan = resolveHistoryResumePlan(item);
     if (plan.kind === "online" && onResumeOnline) {
       onResumeOnline({
@@ -135,6 +138,11 @@ export function HistoryList({
         startPosition: item.position || 0,
         catalogContext: plan.catalogContext,
       });
+      return;
+    }
+
+    if (!skipDeviceCheck && !hasSelectedDevice && onRequireDevice) {
+      onRequireDevice(() => { void handleResume(item, true); }, item.title || item.url);
       return;
     }
 

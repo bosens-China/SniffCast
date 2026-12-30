@@ -25,6 +25,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@sniffcast/ui/select";
+import type { RequireDeviceFn } from "@/modules/devices/helpers";
 import { remoteApi } from "@/modules/hooks/client";
 
 interface SniffMagnetSectionProps {
@@ -34,7 +35,7 @@ interface SniffMagnetSectionProps {
   hasSelectedDevice: boolean;
   torrserverReady?: boolean;
   onRequireTorrServer?: (label: string, onReady: () => void) => void;
-  onRequireDevice: () => void;
+  onRequireDevice: RequireDeviceFn;
   onCastSuccess: (status: PlaybackStatus) => void;
   onToast: (message: string, isError?: boolean) => void;
 }
@@ -94,10 +95,14 @@ export function SniffMagnetSection({
   const runCastMagnet = async (
     m: MagnetCandidate,
     title: string,
-    fileIndex?: number
+    fileIndex?: number,
+    skipDeviceCheck = false
   ) => {
-    if (!hasSelectedDevice) {
-      onRequireDevice();
+    if (!skipDeviceCheck && !hasSelectedDevice) {
+      onRequireDevice(
+        () => { void runCastMagnet(m, title, fileIndex, true); },
+        customTitle.trim() || title
+      );
       return;
     }
     const key = `${m.infoHash}_${fileIndex ?? "main"}`;

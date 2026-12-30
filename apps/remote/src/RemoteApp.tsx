@@ -12,6 +12,8 @@ import { RemoteToast } from "@/modules/components/RemoteToast";
 import { SourceConnectivityBanner } from "@/modules/connectivity/SourceConnectivityBanner";
 import { useSourceConnectivity } from "@/modules/connectivity/useSourceConnectivity";
 import { RemoteDialogsHost } from "@/modules/dialogs/RemoteDialogsHost";
+import { PendingCastBar } from "@/modules/devices/PendingCastBar";
+import { useDeviceGate } from "@/modules/devices/useDeviceGate";
 import { remoteApi } from "@/modules/hooks/client";
 import { useRemoteGateway } from "@/modules/hooks/useRemoteGateway";
 import { useRemoteTheme } from "@/modules/hooks/useRemoteTheme";
@@ -55,9 +57,12 @@ export function RemoteApp() {
     route, pathname: router.pathname, search: router.search, status: gateway.status, openCatalogContext,
   });
 
-  const [devicesOpen, setDevicesOpen] = useState(false);
   const [capsOpen, setCapsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const deviceGate = useDeviceGate({
+    selectedDevice: gateway.selectedDevice, devicesConnected: gateway.devicesConnected,
+    devicesLoaded: gateway.devicesLoaded, onDevicesUpdated: gateway.updateDevicesState, showToast,
+  });
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [prevRouteName, setPrevRouteName] = useState(route.name);
   if (route.name !== prevRouteName) {
@@ -81,15 +86,11 @@ export function RemoteApp() {
     if (expand && !viewport.isDesktop) setRemoteOverlayOpen(true);
     void gateway.loadHistory();
   }, [gateway, viewport.isDesktop]);
-  const handleRequireDevice = useCallback(() => {
-    showToast("请先选择一台投屏设备", true);
-    setDevicesOpen(true);
-  }, [showToast]);
 
   const inlineCast = useInlineCast({
     activeJob: gateway.activeJob, hasSelectedDevice: Boolean(gateway.selectedDevice),
     startSniff: gateway.startSniff, cancelSniff: gateway.cancelSniff,
-    onRequireDevice: handleRequireDevice, onCastSuccess: handleCastSuccess, onToast: showToast,
+    onRequireDevice: deviceGate.requireDevice, onCastSuccess: handleCastSuccess, onToast: showToast,
   });
 
   const { dismissIfStale } = inlineCast;
@@ -213,7 +214,6 @@ export function RemoteApp() {
     catalog.refreshAfterConfigSave();
     void connectivity.recheck();
   }, [gateway, catalog, connectivity]);
-  const openDevices = useCallback(() => setDevicesOpen(true), []);
   const openSettings = useCallback(() => setSettingsOpen(true), []);
   const openRemoteMini = useCallback(() => setRemoteOverlayOpen(true), []);
   const closeRemoteMini = useCallback(() => setRemoteOverlayOpen(false), []);
@@ -252,10 +252,11 @@ export function RemoteApp() {
     historyCount: gateway.history.length,
     selectedDevice: gateway.selectedDevice,
     devicesConnected: gateway.devicesConnected,
+    scanningDevices: deviceGate.autoScanning,
     authStatus: gateway.authStatus,
     themeMode,
     onChangeTheme: setTheme,
-    onOpenDeviceDrawer: openDevices,
+    onOpenDeviceDrawer: deviceGate.openDevices,
     onOpenSettings: openSettings,
     onOpenPower: power.openDialog,
     pwa,
@@ -271,6 +272,7 @@ export function RemoteApp() {
       <div className="flex min-w-0 flex-1 flex-col">
         <TopCommandBar
           {...sharedNavProps}
+          onRequireDevice={deviceGate.requireDevice}
           onCastSuccess={handleCastSuccess}
           routeName={route.name}
           showFocusRemote={showFocusRemote}
@@ -309,6 +311,9 @@ export function RemoteApp() {
             onCancel={power.cancelPower} onOpenDialog={power.openDialog}
             onDismissNotice={power.dismissExecutedNotice}
           />
+          {deviceGate.pendingCast?.phase === "scanning" ? (
+            <PendingCastBar label={deviceGate.pendingCast.label} phase="scanning" onCancel={deviceGate.cancelPendingCast} />
+          ) : null}
           <RemoteRoutesView
             route={route}
             activeSection={activeSection}
@@ -341,7 +346,7 @@ export function RemoteApp() {
             onStartDirectSniff={handleStartDirectSniff}
             onClearJob={handleClearJob}
             onFocusCommandInput={handleFocusCommandInput}
-            onRequireDevice={handleRequireDevice}
+            onRequireDevice={deviceGate.requireDevice}
             onOpenRemote={openRemoteMini}
             onOpenSettings={openSettings}
             onToast={showToast}
@@ -362,25 +367,20 @@ export function RemoteApp() {
         powerPending={power.pending} powerRemainingSeconds={power.remainingSeconds}
         onExpandMini={openRemoteMini} onCollapseMini={closeRemoteMini}
         onEnterFocusMode={enterFocusMode} onExitFocusMode={exitFocusMode}
-        onOpenPower={power.openDialog} onOpenDevices={openDevices}
+        onOpenPower={power.openDialog} onOpenDevices={deviceGate.openDevices}
         onOpenActiveDetail={handleOpenActiveDetail} onRetryConnection={handleRetryConnection}
         onStatusUpdated={gateway.applyPlaybackStatus} onToast={showToast}
       />
 
       <RemoteDialogsHost
-        gateway={gateway}
-        power={power}
-        torrGate={torrGate}
-        devicesOpen={devicesOpen}
-        onDevicesOpenChange={setDevicesOpen}
-        capsOpen={capsOpen}
-        onCapsOpenChange={setCapsOpen}
-        settingsOpen={settingsOpen}
-        onSettingsOpenChange={setSettingsOpen}
-        onCastSuccess={handleCastSuccess}
-        onSettingsSaved={handleSettingsSaved}
-        connectivity={connectivity}
-        onToast={showToast}
+        gateway={gateway} power={power} torrGate={torrGate}
+        devicesOpen={deviceGate.devicesOpen} onDevicesOpenChange={deviceGate.handleDevicesOpenChange}
+        pendingCastLabel={deviceGate.pendingCast?.phase === "selecting" ? deviceGate.pendingCast.label : undefined}
+        onCancelPendingCast={deviceGate.cancelPendingCast} onDeviceReady={deviceGate.handleDeviceReady}
+        capsOpen={capsOpen} onCapsOpenChange={setCapsOpen}
+        settingsOpen={settingsOpen} onSettingsOpenChange={setSettingsOpen}
+        onCastSuccess={handleCastSuccess} onSettingsSaved={handleSettingsSaved}
+        connectivity={connectivity} onToast={showToast}
       />
       <RemoteToast toast={toast} raised={showDock && (viewport.isDesktop || !remoteOverlayOpen)} />
     </div>

@@ -8,6 +8,7 @@ import type {
 import { AlertTriangle, ArrowLeft, Loader2, Settings2 } from "lucide-react";
 import { Button } from "@sniffcast/ui/button";
 import { Card, CardContent } from "@sniffcast/ui/card";
+import type { RequireDeviceFn } from "@/modules/devices/helpers";
 import { DetailHeader } from "./detail/DetailHeader";
 import { EpisodeSelector } from "./detail/EpisodeSelector";
 import { SourceCards } from "./detail/SourceCards";
@@ -36,7 +37,7 @@ interface CatalogDetailPanelProps {
     episodes: CatalogEpisodeItem[]
   ) => void;
   onRequireTorrServer: (label: string, onReady: () => void) => void;
-  onRequireDevice: () => void;
+  onRequireDevice: RequireDeviceFn;
   onCastSuccess: (status: PlaybackStatus) => void;
   onInstallTorrServer: () => void;
   onOpenSettings: () => void;

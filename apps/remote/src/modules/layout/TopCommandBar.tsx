@@ -9,6 +9,7 @@ import type {
 } from "@sniffcast/shared";
 import { cn } from "@sniffcast/ui/utils";
 import { classifySmartInput, normalizeDirectInput } from "@/modules/catalog/helpers";
+import type { RequireDeviceFn } from "@/modules/devices/helpers";
 import { LocalCastDialog } from "@/modules/local/LocalCastDialog";
 import { canReadClipboard, readClipboardText, triggerHaptic } from "@/modules/pwa/helpers";
 import type { PwaLifecycleState } from "@/modules/pwa/usePwaLifecycle";
@@ -30,10 +31,12 @@ interface TopCommandBarProps {
   searching: boolean;
   selectedDevice: DlnaDevice | null;
   devicesConnected: boolean;
+  scanningDevices?: boolean;
   authStatus: BrowserAuthStatus | null;
   themeMode: ThemeMode;
   onChangeTheme: (mode: ThemeMode) => void;
   onOpenDeviceDrawer: () => void;
+  onRequireDevice: RequireDeviceFn;
   onOpenSettings: () => void;
   onOpenPower: () => void;
   powerPending: boolean;
@@ -56,8 +59,8 @@ interface TopCommandBarProps {
 export function TopCommandBar(props: TopCommandBarProps) {
   const {
     activeSection, routeName = "home", onSelectSection, wsConnected, historyCount,
-    submitting, searching, selectedDevice, devicesConnected, authStatus,
-    themeMode, onChangeTheme, onOpenDeviceDrawer, onOpenSettings, onOpenPower,
+    submitting, searching, selectedDevice, devicesConnected, scanningDevices, authStatus,
+    themeMode, onChangeTheme, onOpenDeviceDrawer, onRequireDevice, onOpenSettings, onOpenPower,
     powerPending, showFocusRemote, onOpenFocusMode, pwa, wakeLock, syncedQuery = "",
     searchHistory = [], onRemoveSearchHistory, onClearSearchHistory,
     onSearchCatalog, onStartSniff, onToast, onCastSuccess, inputRef,
@@ -163,6 +166,7 @@ export function TopCommandBar(props: TopCommandBarProps) {
             historyCount={historyCount}
             selectedDevice={selectedDevice}
             devicesConnected={devicesConnected}
+            scanningDevices={scanningDevices}
             authStatus={authStatus}
             themeMode={themeMode}
             onChangeTheme={onChangeTheme}
@@ -233,6 +237,7 @@ export function TopCommandBar(props: TopCommandBarProps) {
               device={selectedDevice}
               onToast={onToast}
               onSelectDevice={onOpenDeviceDrawer}
+              onRequireDevice={onRequireDevice}
               onCastSuccess={onCastSuccess}
             />
           </div>

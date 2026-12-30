@@ -27,6 +27,7 @@ import {
   SheetTitle,
 } from "@sniffcast/ui/sheet";
 import { cn } from "@sniffcast/ui/utils";
+import { PendingCastBar } from "@/modules/devices/PendingCastBar";
 import { remoteApi } from "@/modules/hooks/client";
 import { useViewport } from "@/modules/viewport/useViewport";
 
@@ -36,11 +37,10 @@ interface DeviceManagementSheetProps {
   devices: DlnaDevice[];
   selectedDevice: DlnaDevice | null;
   connected: boolean;
-  onDevicesUpdated: (
-    devices: DlnaDevice[],
-    selected: DlnaDevice | null,
-    connected: boolean
-  ) => void;
+  pendingCastLabel?: string;
+  onCancelPendingCast?: () => void;
+  onDeviceReady?: (device: DlnaDevice) => void;
+  onDevicesUpdated: (devices: DlnaDevice[], selected: DlnaDevice | null, connected: boolean) => void;
   onStatusUpdated: (status: PlaybackStatus) => void;
   onCastSuccess: (status: PlaybackStatus) => void;
   onOpenCapabilities: () => void;
@@ -48,16 +48,9 @@ interface DeviceManagementSheetProps {
 }
 
 export function DeviceManagementSheet({
-  open,
-  onOpenChange,
-  devices,
-  selectedDevice,
-  connected,
-  onDevicesUpdated,
-  onStatusUpdated,
-  onCastSuccess,
-  onOpenCapabilities,
-  onToast,
+  open, onOpenChange, devices, selectedDevice, connected, pendingCastLabel,
+  onCancelPendingCast, onDeviceReady, onDevicesUpdated, onStatusUpdated,
+  onCastSuccess, onOpenCapabilities, onToast,
 }: DeviceManagementSheetProps) {
   const { isDesktop } = useViewport();
   const isTouch = !isDesktop;
@@ -79,6 +72,7 @@ export function DeviceManagementSheet({
       const res = await remoteApi.scanDevices();
       onDevicesUpdated(res.devices, res.selected, res.connected);
       onToast(`发现 ${res.devices.length} 台 DLNA 设备`);
+      if (res.selected) onDeviceReady?.(res.selected);
     } catch (err) {
       onToast(`扫描失败：${err instanceof Error ? err.message : String(err)}`, true);
     } finally {
@@ -92,6 +86,7 @@ export function DeviceManagementSheet({
       const res = await remoteApi.selectDevice(device.location);
       onStatusUpdated(res.status);
       onToast(`已切换到 ${res.selected.name}`);
+      onDeviceReady?.(res.selected);
       onOpenChange(false);
     } catch (err) {
       onToast(err instanceof Error ? err.message : String(err), true);
@@ -114,8 +109,10 @@ export function DeviceManagementSheet({
         const selected = await remoteApi.selectDevice(added.device.location);
         onStatusUpdated(selected.status);
         onToast(`已添加并连接：${selected.selected.name}`);
+        onDeviceReady?.(selected.selected);
       } else {
         onToast("已添加手动投屏设备");
+        if (added.selected) onDeviceReady?.(added.selected);
       }
       setManualTarget("");
     } catch (err) {
@@ -248,6 +245,9 @@ export function DeviceManagementSheet({
         </SheetHeader>
 
         <div className="flex flex-col gap-4">
+          {pendingCastLabel && onCancelPendingCast ? (
+            <PendingCastBar label={pendingCastLabel} phase="selecting" onCancel={onCancelPendingCast} />
+          ) : null}
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-foreground">
               已发现设备 ({devices.length})

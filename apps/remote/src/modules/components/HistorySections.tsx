@@ -7,12 +7,15 @@ import type {
 import { History, RefreshCw, Trash2 } from "lucide-react";
 import { Button } from "@sniffcast/ui/button";
 import { cn } from "@sniffcast/ui/utils";
+import type { RequireDeviceFn } from "@/modules/devices/helpers";
 import { remoteApi } from "@/modules/hooks/client";
 import { HistoryList, type ResumeOnlineHistoryPayload } from "./HistoryList";
 
 interface ContinueWatchingSectionProps {
   items: HistoryItem[];
   refreshing?: boolean;
+  hasSelectedDevice?: boolean;
+  onRequireDevice?: RequireDeviceFn;
   onRefresh: () => void;
   onOpenAll: () => void;
   onResumed: (status: PlaybackStatus) => void;
@@ -24,6 +27,8 @@ interface ContinueWatchingSectionProps {
 export function ContinueWatchingSection({
   items,
   refreshing = false,
+  hasSelectedDevice,
+  onRequireDevice,
   onRefresh,
   onOpenAll,
   onResumed,
@@ -68,6 +73,8 @@ export function ContinueWatchingSection({
       </div>
       <HistoryList
         items={items}
+        hasSelectedDevice={hasSelectedDevice}
+        onRequireDevice={onRequireDevice}
         layout="showcase"
         maxItems={4}
         onRefresh={onRefresh}
@@ -83,6 +90,8 @@ export function ContinueWatchingSection({
 interface HistoryPageSectionProps {
   items: HistoryItem[];
   refreshing: boolean;
+  hasSelectedDevice?: boolean;
+  onRequireDevice?: RequireDeviceFn;
   onRefresh: () => void;
   onResumed: (status: PlaybackStatus) => void;
   onOpenCatalogContext?: (ctx: PlaybackCatalogContext) => void;
@@ -93,6 +102,8 @@ interface HistoryPageSectionProps {
 export function HistoryPageSection({
   items,
   refreshing,
+  hasSelectedDevice,
+  onRequireDevice,
   onRefresh,
   onResumed,
   onOpenCatalogContext,
@@ -155,6 +166,8 @@ export function HistoryPageSection({
       </div>
       <HistoryList
         items={items}
+        hasSelectedDevice={hasSelectedDevice}
+        onRequireDevice={onRequireDevice}
         layout="grid"
         onRefresh={onRefresh}
         onResumed={onResumed}

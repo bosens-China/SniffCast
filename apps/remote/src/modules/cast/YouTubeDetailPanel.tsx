@@ -30,6 +30,7 @@ import {
 } from "@sniffcast/ui/select";
 import { Switch } from "@sniffcast/ui/switch";
 import { resolveHistoryPosterSrc } from "@/modules/components/historyHelpers";
+import type { RequireDeviceFn } from "@/modules/devices/helpers";
 import { remoteApi } from "@/modules/hooks/client";
 import type { YouTubeDetailRoute } from "@/modules/routing/routes";
 import { buildYouTubeQualityOptions } from "@/modules/sniff/helpers";
@@ -44,7 +45,7 @@ interface YouTubeDetailPanelProps {
   onBack: () => void;
   onBackToFeed: () => void;
   onOpenAuth: (url?: string) => Promise<void>;
-  onRequireDevice: () => void;
+  onRequireDevice: RequireDeviceFn;
   onCastSuccess: (status: PlaybackStatus) => void;
   onOpenRemote: () => void;
   onToast: (message: string, isError?: boolean) => void;
@@ -119,9 +120,9 @@ export function YouTubeDetailPanel({
         status.media.upstream_url?.includes(youtube.video_id))
   );
 
-  const handleCast = async () => {
-    if (!hasSelectedDevice) {
-      onRequireDevice();
+  const handleCast = async (skipDeviceCheck = false) => {
+    if (!skipDeviceCheck && !hasSelectedDevice) {
+      onRequireDevice(() => { void handleCast(true); }, title);
       return;
     }
     setCasting(true);

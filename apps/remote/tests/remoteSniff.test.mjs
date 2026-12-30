@@ -4,12 +4,14 @@ import assert from "node:assert/strict";
 import { GatewayClient, GatewayError } from "@sniffcast/shared/client";
 import {
   MASTER_VARIANT_VALUE,
+  WS_RECONNECT_BACKOFF_MS,
   buildSniffSubscribeFrame,
   buildYouTubeQualityOptions,
   formatMediaBadgeLabel,
   formatVariantLabel,
   getSniffInputKindLabel,
   getSwitchableYouTubeHeights,
+  getWsReconnectDelayMs,
   hasActivePlayback,
   hasSeparateAudioRendition,
   isSniffJobActive,
@@ -19,6 +21,7 @@ import {
   resolveVariantUrlForCast,
   sendSniffSubscribe,
   shouldAcceptSniffJobUpdate,
+  shouldScheduleWsReconnect,
 } from "../src/modules/sniff/helpers.ts";
 
 test("GatewayClient sniff and auth endpoints use expected paths, methods, and bodies", async () => {
@@ -273,6 +276,54 @@ test("GatewayClient 404 errors are surfaced as GatewayError(404) for job reset",
 
     assert.equal(isSniffJobNotFoundError(new GatewayError("boom", 500)), false);
     assert.equal(isSniffJobNotFoundError(new Error("network")), false);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test("WS reconnect backoff caps at 30s and skips hidden tabs", () => {
+  assert.deepEqual([...WS_RECONNECT_BACKOFF_MS], [2000, 4000, 8000, 15000, 30000]);
+  assert.equal(getWsReconnectDelayMs(-1), 2000);
+  assert.equal(getWsReconnectDelayMs(Number.NaN), 2000);
+  assert.equal(getWsReconnectDelayMs(0), 2000);
+  assert.equal(getWsReconnectDelayMs(1), 4000);
+  assert.equal(getWsReconnectDelayMs(2), 8000);
+  assert.equal(getWsReconnectDelayMs(3), 15000);
+  assert.equal(getWsReconnectDelayMs(4), 30000);
+  assert.equal(getWsReconnectDelayMs(99), 30000);
+
+  assert.equal(shouldScheduleWsReconnect("visible"), true);
+  assert.equal(shouldScheduleWsReconnect(undefined), true);
+  assert.equal(shouldScheduleWsReconnect("hidden"), false);
+});
+
+test("GatewayClient.castJob dispatches local casts to /api/cast/local", async () => {
+  const calls = [];
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), body: JSON.parse(String(init?.body || "{}")) });
+    return new Response(JSON.stringify({ connected: true }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+  try {
+    const client = new GatewayClient("http://127.0.0.1:8000");
+    await client.castJob(
+      "local",
+      { library_id: "root/movie.mkv", start_position: 42 },
+      "http://192.168.1.9:1400/desc.xml"
+    );
+    assert.deepEqual(calls, [
+      {
+        url: "http://127.0.0.1:8000/api/cast/local",
+        body: {
+          library_id: "root/movie.mkv",
+          start_position: 42,
+          device_target: "http://192.168.1.9:1400/desc.xml",
+        },
+      },
+    ]);
   } finally {
     globalThis.fetch = origFetch;
   }

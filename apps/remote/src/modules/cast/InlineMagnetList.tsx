@@ -23,6 +23,7 @@ import {
   SelectValue,
 } from "@sniffcast/ui/select";
 import { cn } from "@sniffcast/ui/utils";
+import type { RequireDeviceFn } from "@/modules/devices/helpers";
 import { remoteApi } from "@/modules/hooks/client";
 import { useViewport } from "@/modules/viewport/useViewport";
 
@@ -71,7 +72,7 @@ interface InlineMagnetListProps {
   torrAvailable: boolean;
   hasSelectedDevice: boolean;
   onRequireTorrServer: (label: string, onReady: () => void) => void;
-  onRequireDevice: () => void;
+  onRequireDevice: RequireDeviceFn;
   onCastSuccess: (status: PlaybackStatus) => void;
   onToast: (message: string, isError?: boolean) => void;
 }
@@ -127,10 +128,14 @@ export function InlineMagnetList({
   const runCast = async (
     magnet: CatalogMagnetItem,
     castTitle: string,
-    fileIndex?: number
+    fileIndex?: number,
+    skipDeviceCheck = false
   ) => {
-    if (!hasSelectedDevice) {
-      onRequireDevice();
+    if (!skipDeviceCheck && !hasSelectedDevice) {
+      onRequireDevice(
+        () => { void runCast(magnet, castTitle, fileIndex, true); },
+        castTitle || title || magnet.display_name
+      );
       return;
     }
     const key = `${magnet.info_hash}_${fileIndex ?? "main"}`;

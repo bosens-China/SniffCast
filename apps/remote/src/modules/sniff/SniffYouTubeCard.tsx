@@ -24,6 +24,7 @@ import {
 } from "@sniffcast/ui/select";
 import { Switch } from "@sniffcast/ui/switch";
 import { resolveHistoryPosterSrc } from "@/modules/components/historyHelpers";
+import type { RequireDeviceFn } from "@/modules/devices/helpers";
 import { remoteApi } from "@/modules/hooks/client";
 import { buildYouTubeQualityOptions } from "./helpers";
 
@@ -33,7 +34,7 @@ interface SniffYouTubeCardProps {
   customPoster?: string;
   status: PlaybackStatus | null;
   hasSelectedDevice: boolean;
-  onRequireDevice: () => void;
+  onRequireDevice: RequireDeviceFn;
   onCastSuccess: (status: PlaybackStatus) => void;
   onOpenRemote: () => void;
   onToast: (message: string, isError?: boolean) => void;
@@ -75,9 +76,12 @@ export function SniffYouTubeCard({
     (status.media.url.includes(youtube.video_id) ||
       Boolean(status.media.upstream_url?.includes(youtube.video_id)));
 
-  const handleCast = async () => {
-    if (!hasSelectedDevice) {
-      onRequireDevice();
+  const handleCast = async (skipDeviceCheck = false) => {
+    if (!skipDeviceCheck && !hasSelectedDevice) {
+      onRequireDevice(
+        () => { void handleCast(true); },
+        customTitle.trim() || youtube.title
+      );
       return;
     }
     setCasting(true);

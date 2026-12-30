@@ -22,6 +22,7 @@ import { Button } from "@sniffcast/ui/button";
 import { Card, CardContent } from "@sniffcast/ui/card";
 import { cn } from "@sniffcast/ui/utils";
 import { InlineMagnetList } from "@/modules/cast/InlineMagnetList";
+import type { RequireDeviceFn } from "@/modules/devices/helpers";
 import { useViewport } from "@/modules/viewport/useViewport";
 
 interface SourceCardsProps {
@@ -40,7 +41,7 @@ interface SourceCardsProps {
   onOpenDetail: (card: CatalogCard) => void;
   onCastOnline: (card: CatalogCard) => void;
   onRequireTorrServer: (label: string, onReady: () => void) => void;
-  onRequireDevice: () => void;
+  onRequireDevice: RequireDeviceFn;
   onCastSuccess: (status: PlaybackStatus) => void;
   onInstallTorrServer: () => void;
   onToast: (message: string, isError?: boolean) => void;

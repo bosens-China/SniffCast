@@ -28,6 +28,7 @@ interface DesktopSidebarProps {
   historyCount: number;
   selectedDevice: DlnaDevice | null;
   devicesConnected: boolean;
+  scanningDevices?: boolean;
   authStatus: BrowserAuthStatus | null;
   themeMode: ThemeMode;
   onChangeTheme: (mode: ThemeMode) => void;
@@ -56,6 +57,7 @@ export function DesktopSidebar({
   historyCount,
   selectedDevice,
   devicesConnected,
+  scanningDevices,
   authStatus,
   themeMode,
   onChangeTheme,
@@ -154,6 +156,7 @@ export function DesktopSidebar({
         <DeviceInlineBar
           selectedDevice={selectedDevice}
           connected={devicesConnected}
+          scanning={scanningDevices}
           onOpenDrawer={onOpenDeviceDrawer}
           variant="sidebar"
         />

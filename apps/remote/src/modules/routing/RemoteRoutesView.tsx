@@ -17,6 +17,7 @@ import { CatalogDiscoverView } from "@/modules/catalog/detail/CatalogDiscoverVie
 import type { useRemoteCatalog } from "@/modules/catalog/useRemoteCatalog";
 import type { ResumeOnlineHistoryPayload } from "@/modules/components/HistoryList";
 import { HistoryPageSection } from "@/modules/components/HistorySections";
+import type { RequireDeviceFn } from "@/modules/devices/helpers";
 import type { useRemoteGateway } from "@/modules/hooks/useRemoteGateway";
 import type { useTorrServerGate } from "@/modules/hooks/useTorrServerGate";
 import type { RemoteSection } from "@/modules/layout/types";
@@ -71,7 +72,7 @@ interface RemoteRoutesViewProps {
   onStartDirectSniff: (url: string, forceBrowser?: boolean) => Promise<unknown>;
   onClearJob: () => void;
   onFocusCommandInput: () => void;
-  onRequireDevice: () => void;
+  onRequireDevice: RequireDeviceFn;
   onOpenRemote: () => void;
   onOpenSettings: () => void;
   onToast: (message: string, isError?: boolean) => void;
@@ -205,6 +206,8 @@ export function RemoteRoutesView({
         <HistoryPageSection
           items={gateway.history}
           refreshing={gateway.refreshingHistory}
+          hasSelectedDevice={Boolean(gateway.selectedDevice)}
+          onRequireDevice={onRequireDevice}
           onRefresh={() => void gateway.loadHistory()}
           onOpenCatalogContext={onOpenCatalogContext}
           onResumeOnline={onResumeOnlineHistory}

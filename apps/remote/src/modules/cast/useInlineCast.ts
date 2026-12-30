@@ -2,12 +2,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   CatalogCard,
   CatalogEpisodeItem,
-  CatalogYouTubeItem,
   PlaybackStatus,
   SniffJobSnapshot,
-  YouTubeQuality,
 } from "@sniffcast/shared";
 import { remoteApi } from "@/modules/hooks/client";
+import type { RequireDeviceFn } from "@/modules/devices/helpers";
 import {
   isSniffJobActive,
   resolveSelectedVariantValue,
@@ -15,7 +14,7 @@ import {
 } from "@/modules/sniff/helpers";
 
 export interface InlineCastTask {
-  kind: "youtube" | "episode" | "online";
+  kind: "episode" | "online";
   targetKey: string;
   label: string;
   posterUrl?: string;
@@ -46,16 +45,9 @@ interface UseInlineCastOptions {
   hasSelectedDevice: boolean;
   startSniff: (url: string, forceBrowser?: boolean) => Promise<SniffJobSnapshot | null>;
   cancelSniff: () => Promise<void>;
-  onRequireDevice: () => void;
+  onRequireDevice: RequireDeviceFn;
   onCastSuccess: (status: PlaybackStatus) => void;
   onToast: (message: string, isError?: boolean) => void;
-}
-
-const AUTH_ERROR_RE =
-  /登录|cookie|sign\s*in|not\s+a\s+bot|bot\s+check|verify\s+you/i;
-
-export function isLikelyAuthError(message: string): boolean {
-  return AUTH_ERROR_RE.test(message);
 }
 
 export function useInlineCast({
@@ -91,65 +83,6 @@ export function useInlineCast({
     }
   }, [cancelSniff]);
 
-  const castYouTubeDirect = useCallback(
-    async (
-      item: CatalogYouTubeItem,
-      options?: { quality?: YouTubeQuality; sponsorblock?: boolean }
-    ) => {
-      if (!hasSelectedDevice) {
-        onRequireDevice();
-        return;
-      }
-      if (pendingSniffRef.current) {
-        pendingSniffRef.current = null;
-        void cancelSniff();
-      }
-      const seq = ++seqRef.current;
-      const quality = options?.quality ?? "best";
-      const sponsorblock = options?.sponsorblock ?? true;
-      lastRetryRef.current = () => castYouTubeDirect(item, { quality, sponsorblock });
-
-      setTask({
-        kind: "youtube",
-        targetKey: item.id || item.url,
-        label: item.title,
-        posterUrl: item.thumbnail_url || undefined,
-        sourceUrl: item.url,
-        stage: "正在解析 YouTube 并推送至投屏设备...",
-        status: "casting",
-      });
-
-      try {
-        const next = await remoteApi.castYouTube({
-          url: item.url,
-          title: item.title,
-          poster_url: item.thumbnail_url || undefined,
-          quality,
-          sponsorblock,
-        });
-        if (seqRef.current !== seq) return;
-        setTask(null);
-        onCastSuccess(next);
-        onToast(`已推送至投屏设备：${item.title}`);
-      } catch (err) {
-        if (seqRef.current !== seq) return;
-        const msg = err instanceof Error ? err.message : String(err);
-        const authNeeded = isLikelyAuthError(msg);
-        setTask({
-          kind: "youtube",
-          targetKey: item.id || item.url,
-          label: item.title,
-          posterUrl: item.thumbnail_url || undefined,
-          sourceUrl: item.url,
-          stage: authNeeded ? "需要 YouTube 登录态" : "投屏失败",
-          status: authNeeded ? "auth_required" : "error",
-          error: msg,
-        });
-      }
-    },
-    [cancelSniff, hasSelectedDevice, onCastSuccess, onRequireDevice, onToast]
-  );
-
   const startAutoSniffCast = useCallback(
     async (params: {
       kind: "episode" | "online";
@@ -158,10 +91,14 @@ export function useInlineCast({
       title: string;
       posterUrl?: string;
       startPosition?: number;
+      skipDeviceCheck?: boolean;
       onCastComplete?: (nextStatus: PlaybackStatus) => void;
     }) => {
-      if (!hasSelectedDevice) {
-        onRequireDevice();
+      if (!params.skipDeviceCheck && !hasSelectedDevice) {
+        onRequireDevice(
+          () => { void startAutoSniffCast({ ...params, skipDeviceCheck: true }); },
+          params.title
+        );
         return;
       }
       const seq = ++seqRef.current;
@@ -384,5 +321,5 @@ export function useInlineCast({
   const activeTargetKey =
     task && (task.status === "running" || task.status === "casting") ? task.targetKey : null;
 
-  return { task, activeTargetKey, castYouTubeDirect, castOnlineCard, castEpisode, cancelTask, dismissTask, dismissIfStale, retryTask };
+  return { task, activeTargetKey, castOnlineCard, castEpisode, cancelTask, dismissTask, dismissIfStale, retryTask };
 }

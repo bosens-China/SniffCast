@@ -11,6 +11,7 @@ import type {
 } from "@sniffcast/shared";
 import type { ResumeOnlineHistoryPayload } from "@/modules/components/HistoryList";
 import { ContinueWatchingSection } from "@/modules/components/HistorySections";
+import type { RequireDeviceFn } from "@/modules/devices/helpers";
 import type { RemoteRoute, SearchSourceTab } from "@/modules/routing/routes";
 import { CatalogDetailPanel } from "../CatalogDetailPanel";
 import { CatalogPosterWall } from "../CatalogPosterWall";
@@ -53,7 +54,7 @@ interface CatalogDiscoverViewProps {
     episodes: CatalogEpisodeItem[]
   ) => void;
   onRequireTorrServer: (label: string, onReady: () => void) => void;
-  onRequireDevice: () => void;
+  onRequireDevice: RequireDeviceFn;
   onInstallTorrServer: () => void;
   onOpenSettings: () => void;
   onToast: (message: string, isError?: boolean) => void;
@@ -151,6 +152,8 @@ export function CatalogDiscoverView({
         <ContinueWatchingSection
           items={history}
           refreshing={refreshingHistory}
+          hasSelectedDevice={hasSelectedDevice}
+          onRequireDevice={onRequireDevice}
           onRefresh={onRefreshHistory}
           onOpenAll={onOpenAllHistory}
           onOpenCatalogContext={onOpenCatalogContext}
