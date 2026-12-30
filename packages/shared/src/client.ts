@@ -51,12 +51,7 @@ export function isLoopbackGatewayUrl(rawUrl: string): boolean {
       return false;
     }
     const host = parsed.hostname.toLowerCase();
-    return (
-      host === "127.0.0.1" ||
-      host === "localhost" ||
-      host === "::1" ||
-      host === "[::1]"
-    );
+    return host === "127.0.0.1" || host === "localhost" || host === "::1" || host === "[::1]";
   } catch {
     return false;
   }
@@ -201,7 +196,10 @@ export class GatewayClient {
   getConfig() { return this.request<GatewayConfigResponse>("/api/config"); }
   updateConfig(patch: GatewayConfigPatch) { return this.post<GatewayConfigResponse>("/api/config", { ...patch }); }
   listDevices() { return this.request<DeviceListResponse>("/api/devices"); }
-  scanDevices(timeout?: number) { return this.post<DeviceListResponse>(`/api/devices/scan${timeout ? `?timeout=${timeout}` : ""}`); }
+  scanDevices(timeout?: number, options?: { auto?: boolean }) {
+    const q = [timeout ? `timeout=${timeout}` : "", options?.auto ? "auto=true" : ""].filter(Boolean).join("&");
+    return this.post<DeviceListResponse>(`/api/devices/scan${q ? `?${q}` : ""}`);
+  }
   addDevice(target: string) { return this.post<DeviceListResponse & { device: DlnaDevice }>("/api/devices/add", { target }); }
   removeDevice(target: string) { return this.post<DeviceListResponse & { ok: boolean }>("/api/devices/remove", { target }); }
   selectDevice(target: string) { return this.post<{ selected: DlnaDevice; status: PlaybackStatus }>("/api/devices/select", { target }); }
@@ -248,6 +246,8 @@ export class GatewayClient {
         return this.castDirect(withDeviceTarget(payload as unknown as CastDirectPayload, target));
       case "magnet":
         return this.castMagnet(withDeviceTarget(payload as unknown as CastMagnetPayload, target));
+      case "local":
+        return this.castLocal(withDeviceTarget(payload as unknown as LocalCast, target));
       case "test":
         return this.castTest(
           payload.mode === "mp4_ext_srt" || payload.mode === "mkv_softsub"

@@ -321,12 +321,7 @@ export interface FloatingRemotePayload {
 }
 
 export type CastJobKind =
-  | "youtube"
-  | "proxy"
-  | "direct"
-  | "magnet"
-  | "test"
-  | "resume";
+  | "youtube" | "proxy" | "direct" | "magnet" | "local" | "test" | "resume";
 
 export interface ActiveCastJob {
   id: string;

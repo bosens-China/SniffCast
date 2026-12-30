@@ -5,7 +5,12 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./client": "./src/client.ts"
+    "./client": "./src/client.ts",
+    "./constants": "./src/constants.ts",
+    "./local": "./src/local/media.ts",
+    "./helpers/devices": "./src/helpers/devices.ts",
+    "./helpers/history": "./src/helpers/history.ts",
+    "./helpers/media": "./src/helpers/media.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

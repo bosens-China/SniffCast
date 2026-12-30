@@ -5,3 +5,6 @@ export * from "./power/types";
 export * from "./parsers";
 export * from "./client";
 export * from "./constants";
+export * from "./helpers/devices";
+export * from "./helpers/history";
+export * from "./helpers/media";
