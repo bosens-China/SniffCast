@@ -235,6 +235,24 @@ class SniffAuthAndWsTests(unittest.TestCase):
         self.assertIn("profile locked", logs.output[0])
         self.assertFalse(res)
 
+    def test_auth_routes_reject_cross_origin_website_and_allow_extension(self) -> None:
+        client = TestClient(app)
+        self.addCleanup(client.close)
+        evil = {"Origin": "https://evil.example.com"}
+        ext_origin = "chrome-extension://cccccccccccccccccccccccccccccccc"
+
+        self.assertEqual(client.get("/api/sniff/auth/status", headers=evil).status_code, 403)
+        self.assertEqual(
+            client.post("/api/sniff/auth/open", json={"url": "https://www.youtube.com"}, headers=evil).status_code,
+            403,
+        )
+        self.assertEqual(client.post("/api/sniff/auth/complete", headers=evil).status_code, 403)
+        self.assertEqual(client.post("/api/sniff/auth/clear", headers=evil).status_code, 403)
+
+        ok = client.get("/api/sniff/auth/status", headers={"Origin": ext_origin})
+        self.assertEqual(ok.status_code, 200)
+        self.assertEqual(ok.headers.get("access-control-allow-origin"), ext_origin)
+
 
 if __name__ == "__main__":
     unittest.main()

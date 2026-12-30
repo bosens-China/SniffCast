@@ -8,6 +8,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException
 
 from backend.api.control import enrich_status
+from backend.core.http import check_request_origin
 from backend.dlna.controller import DLNAController, get_dlna_controller
 from backend.magnet.engine import magnet_engine
 from backend.proxy.manager import ProxyManager, get_proxy_manager
@@ -95,14 +96,14 @@ async def cast_sniff_media(
         raise HTTPException(status_code=500, detail=f"投屏失败: {exc}") from exc
 
 
-@router.get("/api/sniff/auth/status")
+@router.get("/api/sniff/auth/status", dependencies=[Depends(check_request_origin)])
 async def get_browser_auth_status(
     mgr: SniffManager = Depends(get_sniff_manager),
 ) -> dict[str, Any]:
     return mgr.get_auth_status()
 
 
-@router.post("/api/sniff/auth/open")
+@router.post("/api/sniff/auth/open", dependencies=[Depends(check_request_origin)])
 async def open_browser_auth(
     req: OpenBrowserAuthRequest | None = None,
     mgr: SniffManager = Depends(get_sniff_manager),
@@ -119,7 +120,7 @@ async def open_browser_auth(
         raise HTTPException(status_code=500, detail=f"打开登录窗口失败: {exc}") from exc
 
 
-@router.post("/api/sniff/auth/complete")
+@router.post("/api/sniff/auth/complete", dependencies=[Depends(check_request_origin)])
 async def complete_browser_auth(
     mgr: SniffManager = Depends(get_sniff_manager),
 ) -> dict[str, Any]:
@@ -130,7 +131,7 @@ async def complete_browser_auth(
         raise HTTPException(status_code=500, detail=f"保存登录状态失败: {exc}") from exc
 
 
-@router.post("/api/sniff/auth/clear")
+@router.post("/api/sniff/auth/clear", dependencies=[Depends(check_request_origin)])
 async def clear_browser_auth(
     mgr: SniffManager = Depends(get_sniff_manager),
 ) -> dict[str, Any]:

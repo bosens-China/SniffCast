@@ -21,6 +21,7 @@ from backend.catalog.autonext import auto_next_manager
 from backend.catalog.routes import router as catalog_router
 from backend.catalog.service import catalog_service
 from backend.core.config import config_manager, configure_gateway_logging
+from backend.core.http import CHROME_EXTENSION_ORIGIN_PATTERN
 from backend.dlna.controller import dlna_controller
 from backend.local import routes as local_media
 from backend.magnet.engine import magnet_engine
@@ -102,6 +103,9 @@ class ConnectionManager:
     async def broadcast_status(self, status: dict[str, Any]) -> None:
         await self.broadcast_event("status", self._enrich_status(status))
 
+    async def broadcast_devices(self, payload: dict[str, Any]) -> None:
+        await self.broadcast_event("devices", payload)
+
 
 def _enrich_status(status: dict[str, Any]) -> dict[str, Any]:
     return enrich_status(status, dlna=dlna_controller, magnet=magnet_engine, youtube=youtube_engine)
@@ -124,6 +128,7 @@ async def _cleanup_other_engines(next_source_type: str, device_location: str | N
 async def lifespan(_app: FastAPI):
     dlna_controller.add_listener(ws_manager.broadcast_status)
     dlna_controller.add_listener(auto_next_manager.on_status_update)
+    dlna_controller.add_device_listener(ws_manager.broadcast_devices)
     dlna_controller.set_status_enricher(_enrich_status)
     dlna_controller.set_before_cast_hook(_cleanup_other_engines)
     auto_next_manager.configure(
@@ -156,6 +161,7 @@ async def lifespan(_app: FastAPI):
         sniff_manager.set_event_broadcaster(None)
         dlna_controller.set_before_cast_hook(None)
         dlna_controller.set_status_enricher(None)
+        dlna_controller.remove_device_listener(ws_manager.broadcast_devices)
         dlna_controller.remove_listener(auto_next_manager.on_status_update)
         dlna_controller.remove_listener(ws_manager.broadcast_status)
         for name, stopper in (
@@ -177,7 +183,7 @@ app = FastAPI(title="SniffCast Gateway", version=__version__, lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origin_regex=CHROME_EXTENSION_ORIGIN_PATTERN,
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],

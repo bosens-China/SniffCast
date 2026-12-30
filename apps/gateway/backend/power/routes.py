@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
+from backend.core.http import check_request_origin
 from backend.power.models import PowerScheduleRequest, PowerStatusResponse
 from backend.power.service import host_power_service
 
-router = APIRouter(prefix="/api/power", tags=["power"])
+router = APIRouter(
+    prefix="/api/power",
+    tags=["power"],
+    dependencies=[Depends(check_request_origin)],
+)
 
 
 @router.get("/status", response_model=PowerStatusResponse)

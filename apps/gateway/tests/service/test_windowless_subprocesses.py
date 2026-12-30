@@ -59,7 +59,7 @@ class WindowlessSubprocessTests(unittest.IsolatedAsyncioTestCase):
                 patch.object(test_media, "TEST_SRT", root / "test.srt"),
                 patch.object(test_media, "TEST_MKV", root / "test.mkv"),
                 patch("backend.api.test_media.shutil.which", return_value="ffmpeg"),
-                patch("backend.api.test_media.asyncio.create_subprocess_exec", side_effect=fake_exec),
+                patch("backend.core.process.asyncio.create_subprocess_exec", side_effect=fake_exec),
             ):
                 await test_media.ensure_test_media(mode="mkv_softsub")
 

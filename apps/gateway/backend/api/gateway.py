@@ -5,29 +5,24 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Callable
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 
 from backend import __version__
 from backend.api.schemas import ConfigPatchRequest, DeviceSelectRequest
 from backend.catalog.models import DEFAULT_4KVM_URL, DEFAULT_CILIXIONG_URL, parse_site_origin
 from backend.core.config import config_manager, list_ipv4_candidates
+from backend.core.http import check_request_origin
 from backend.core.storage import state_store
 from backend.dlna.controller import DLNAController
+from backend.dlna.scan import build_devices_payload
 from backend.sniff.models import SsrfBlockedError, validate_public_http_url_async
 
 _LOCAL_HOSTS = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
 
 
 def _devices_payload(ctrl: DLNAController, devices: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-    resolved = ctrl.list_devices() if devices is None else devices
-    status = ctrl.get_status()
-    return {
-        "devices": resolved,
-        "selected": status["device"],
-        "connected": status["connected"],
-        "locked_single_device": len(resolved) == 1,
-    }
+    return build_devices_payload(ctrl, devices)
 
 
 def read_local_logs(request: Request, log_file: Path, *, lines: int = 120) -> dict[str, Any]:
@@ -63,14 +58,14 @@ def create_gateway_router(
             "log_file": str(log_file),
         }
 
-    @router.get("/api/logs")
+    @router.get("/api/logs", dependencies=[Depends(check_request_origin)])
     async def get_logs(
         request: Request,
         lines: int = Query(default=120, ge=10, le=1000),
     ) -> dict[str, Any]:
         return read_local_logs(request, log_file, lines=lines)
 
-    @router.get("/api/config")
+    @router.get("/api/config", dependencies=[Depends(check_request_origin)])
     async def get_config() -> dict[str, Any]:
         cfg = config_manager.config
         return {
@@ -80,7 +75,7 @@ def create_gateway_router(
             "network_candidates": list_ipv4_candidates(),
         }
 
-    @router.post("/api/config")
+    @router.post("/api/config", dependencies=[Depends(check_request_origin)])
     async def update_config(req: ConfigPatchRequest) -> dict[str, Any]:
         patch = req.model_dump(exclude_none=True)
         for field_name, default_url, label in (
@@ -115,9 +110,9 @@ def create_gateway_router(
         return _devices_payload(get_dlna())
 
     @router.post("/api/devices/scan")
-    async def scan_devices(timeout: int | None = None) -> dict[str, Any]:
+    async def scan_devices(timeout: int | None = None, auto: bool = False) -> dict[str, Any]:
         ctrl = get_dlna()
-        devices = await ctrl.discover(timeout=timeout, auto_select=True)
+        devices = await ctrl.discover(timeout=timeout, auto_select=True, auto=auto)
         return _devices_payload(ctrl, devices)
 
     @router.post("/api/devices/select")

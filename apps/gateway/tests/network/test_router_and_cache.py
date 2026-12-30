@@ -47,12 +47,36 @@ class TestNetworkRouterHelpers(unittest.TestCase):
 
     def test_discover_system_proxy_respects_disabled_windows_proxy(self) -> None:
         with (
+            patch.object(system_proxy, "_read_configured_proxy", return_value=None),
             patch.object(system_proxy, "_read_windows_system_proxy", return_value=(True, None)),
             patch("backend.network.system_proxy.sys.platform", "win32"),
         ):
             self.assertIsNone(system_proxy.discover_system_proxy())
 
         with (
+            patch.object(system_proxy, "_read_configured_proxy", return_value=None),
+            patch.object(
+                system_proxy,
+                "_read_windows_system_proxy",
+                return_value=(True, "http://127.0.0.1:7890"),
+            ),
+            patch("backend.network.system_proxy.sys.platform", "win32"),
+        ):
+            self.assertEqual(system_proxy.discover_system_proxy(), "http://127.0.0.1:7890")
+
+    def test_discover_system_proxy_prefers_configured_proxy_url(self) -> None:
+        from backend.core.config import AppConfig, config_manager
+
+        with (
+            patch.object(config_manager, "_config", AppConfig(proxy_url="127.0.0.1:10809")),
+            patch.object(system_proxy, "_read_windows_system_proxy", return_value=(True, None)) as m_win,
+        ):
+            self.assertEqual(system_proxy.discover_system_proxy(), "http://127.0.0.1:10809")
+            m_win.assert_not_called()
+
+        # Unsupported or blank proxy_url falls through to OS system proxy
+        with (
+            patch.object(config_manager, "_config", AppConfig(proxy_url="socks5://127.0.0.1:1080")),
             patch.object(
                 system_proxy,
                 "_read_windows_system_proxy",

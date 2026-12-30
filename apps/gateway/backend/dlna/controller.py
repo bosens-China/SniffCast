@@ -12,10 +12,8 @@ from async_upnp_client.client_factory import UpnpFactory
 from async_upnp_client.profiles.dlna import DmrDevice
 from async_upnp_client.search import async_search
 
-from backend.core.config import config_manager
 from backend.core.storage import state_store
 from backend.dlna.discovery import (
-    collect_ssdp_locations,
     fetch_protocol_info,
     inspect_upnp_location,
     is_saved_manual,
@@ -23,6 +21,7 @@ from backend.dlna.discovery import (
     ssdp_find_by_ip,
 )
 from backend.dlna.models import DevicePlaybackSession, DiscoveredDevice, StatusListener
+from backend.dlna.scan import DLNADiscoveryMixin, build_devices_payload
 from backend.dlna.session.compat import SessionCompatMixin
 from backend.dlna.session.playback import DLNAPlaybackMixin
 from backend.dlna.session.transport import run_deferred_seek
@@ -31,7 +30,7 @@ logger = logging.getLogger("sniffcast.dlna")
 BeforeCastHook = Callable[[str, str | None], Awaitable[None]]
 
 
-class DLNAController(SessionCompatMixin, DLNAPlaybackMixin):
+class DLNAController(SessionCompatMixin, DLNADiscoveryMixin, DLNAPlaybackMixin):
     def __init__(self) -> None:
         self._requester = AiohttpRequester(timeout=6)
         self._factory = UpnpFactory(self._requester, non_strict=True)
@@ -43,6 +42,11 @@ class DLNAController(SessionCompatMixin, DLNAPlaybackMixin):
         self._lock = asyncio.Lock()
         self._poll_task: asyncio.Task[None] | None = None
         self._listeners: set[StatusListener] = set()
+        self._device_listeners: set[StatusListener] = set()
+        self._discover_task: asyncio.Task[list[dict[str, Any]]] | None = None
+        self._discover_is_full: bool = False
+        self._bg_ssdp_task: asyncio.Task[Any] | None = None
+        self._last_scan_at: float = 0.0
         self._before_cast_hook: BeforeCastHook | None = None
         self._status_enricher: Callable[[dict[str, Any]], dict[str, Any]] | None = None
         self._last_snapshot_key: str = ""
@@ -66,6 +70,22 @@ class DLNAController(SessionCompatMixin, DLNAPlaybackMixin):
 
     def remove_listener(self, listener: StatusListener) -> None:
         self._listeners.discard(listener)
+
+    def add_device_listener(self, listener: StatusListener) -> None:
+        self._device_listeners.add(listener)
+
+    def remove_device_listener(self, listener: StatusListener) -> None:
+        self._device_listeners.discard(listener)
+
+    async def _broadcast_devices(self) -> None:
+        if not self._device_listeners:
+            return
+        payload = build_devices_payload(self)
+        for listener in list(self._device_listeners):
+            try:
+                await listener(payload)
+            except Exception as exc:
+                logger.warning("DLNA device listener failed: %s", exc)
 
     def has_other_device_with_source_type(
         self,
@@ -140,7 +160,7 @@ class DLNAController(SessionCompatMixin, DLNAPlaybackMixin):
 
     async def _startup_discover(self) -> None:
         try:
-            devices = await self.discover(auto_select=True)
+            devices = await self.discover(auto_select=True, auto=True)
             logger.info("Startup SSDP discovered %d MediaRenderer(s)", len(devices))
         except Exception as exc:
             logger.warning("Startup SSDP discovery error: %s", exc)
@@ -149,12 +169,13 @@ class DLNAController(SessionCompatMixin, DLNAPlaybackMixin):
         self._fallback_session.cancel_resume()
         for session in self._sessions.values():
             session.cancel_resume()
-        if self._poll_task and not self._poll_task.done():
-            self._poll_task.cancel()
-            try:
-                await self._poll_task
-            except asyncio.CancelledError:
-                pass
+        for task in (self._poll_task, self._discover_task, self._bg_ssdp_task):
+            if task and not task.done():
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
 
     async def _inspect_location(self, location: str) -> tuple[DiscoveredDevice, DmrDevice] | None:
         return await inspect_upnp_location(self._factory, location)
@@ -163,6 +184,9 @@ class DLNAController(SessionCompatMixin, DLNAPlaybackMixin):
         self, target_ip: str, timeout: int = 2
     ) -> tuple[DiscoveredDevice, DmrDevice] | None:
         return await ssdp_find_by_ip(async_search, self._inspect_location, target_ip, timeout=timeout)
+
+    def _get_search_fn(self) -> Any:
+        return async_search
 
     def _ensure_session_entry(self, info: DiscoveredDevice, dmr: DmrDevice) -> DevicePlaybackSession:
         existing = self._sessions.get(info.location)
@@ -175,38 +199,6 @@ class DLNAController(SessionCompatMixin, DLNAPlaybackMixin):
         session = DevicePlaybackSession(info=info, dmr=dmr, connected=True)
         self._sessions[info.location] = session
         return session
-
-    async def discover(self, timeout: int | None = None, auto_select: bool = True) -> list[dict[str, Any]]:
-        lan_ip = config_manager.config.resolved_lan_ip()
-        search_timeout = timeout or config_manager.config.ssdp_timeout
-        locations = await collect_ssdp_locations(
-            async_search,
-            lan_ip,
-            search_timeout,
-            self._selected_info.location if self._selected_info else None,
-        )
-
-        inspected = await asyncio.gather(
-            *(self._inspect_location(loc) for loc in sorted(locations)),
-            return_exceptions=True,
-        )
-        found: dict[str, DiscoveredDevice] = {}
-        dmr_map: dict[str, DmrDevice] = {}
-        for item in inspected:
-            if isinstance(item, tuple):
-                info, dmr = item
-                if is_saved_manual(info.location, info.udn):
-                    info.manual = True
-                found[info.location] = info
-                dmr_map[info.location] = dmr
-                self._ensure_session_entry(info, dmr)
-
-        self._devices = found
-        ordered = self._ordered(found.values())
-        if auto_select and self._dmr is None and ordered:
-            await self._activate_device(ordered[0], dmr_map[ordered[0].location])
-        await self._broadcast_status(force=True)
-        return [d.to_dict() for d in ordered]
 
     async def _activate_device(self, info: DiscoveredDevice, dmr: DmrDevice) -> None:
         async with self._lock:
@@ -223,6 +215,7 @@ class DLNAController(SessionCompatMixin, DLNAPlaybackMixin):
             await self.get_protocol_info(force_refresh=True, device_target=info.location)
         except Exception:
             pass
+        await self._broadcast_devices()
         await self._broadcast_status(force=True)
 
     async def connect_location(self, location: str) -> dict[str, Any]:
@@ -279,7 +272,10 @@ class DLNAController(SessionCompatMixin, DLNAPlaybackMixin):
                     break
                 except Exception:
                     pass
+            await self._broadcast_devices()
             await self._broadcast_status(force=True)
+        else:
+            await self._broadcast_devices()
         return True
 
     async def select_device(self, location_or_udn: str) -> dict[str, Any]:

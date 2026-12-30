@@ -15,6 +15,8 @@ _DLNA_FLAGS = "DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000"
 DLNA_CONTENT_FEATURES = f"DLNA.ORG_OP=01;{_DLNA_FLAGS}"
 DLNA_LIVE_CONTENT_FEATURES = f"DLNA.ORG_OP=00;{_DLNA_FLAGS}"
 CONTENT_RANGE_TOTAL_RE = re.compile(r"bytes\s+\d+-\d+/(\d+|\*)", re.IGNORECASE)
+CHROME_EXTENSION_ORIGIN_PATTERN = r"^chrome-extension://[a-z]{32}$"
+_CHROME_EXTENSION_ORIGIN_RE = re.compile(CHROME_EXTENSION_ORIGIN_PATTERN)
 
 MIME_MAP = {
     ".mp4": "video/mp4",
@@ -119,6 +121,19 @@ def serve_file(file_path: Path, media_type: str) -> Response:
     if not file_path.is_file():
         raise HTTPException(status_code=404, detail="Media file not found")
     return FileResponse(path=file_path, media_type=media_type, headers=dlna_headers())
+
+
+def check_request_origin(request: Request) -> None:
+    """Reject cross-origin web pages while allowing same-origin UI, extensions, and direct clients."""
+    origin = (request.headers.get("origin") or "").strip()
+    if not origin:
+        return
+    if _CHROME_EXTENSION_ORIGIN_RE.match(origin):
+        return
+    host = (request.headers.get("host") or "").strip()
+    if host and origin.lower() == f"{request.url.scheme}://{host}".lower():
+        return
+    raise HTTPException(status_code=403, detail="禁止跨站网页访问该接口")
 
 
 def playlist_response(method: str, text: str, *, cache_control: str = "no-cache") -> Response:

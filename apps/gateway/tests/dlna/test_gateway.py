@@ -146,6 +146,87 @@ class TestGatewayContractsAndStaticGuard(unittest.TestCase):
                 self.assertEqual(client.get("/icons/..%2fsecret.txt").status_code, 404)
                 self.assertEqual(client.get("/icons/../secret.txt").status_code, 404)
 
+    def test_cors_and_origin_guard_reject_arbitrary_websites(self) -> None:
+        from backend.core import config as core_config
+
+        ext_origin = "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        evil_origin = "https://evil.example.com"
+
+        with (
+            tempfile.TemporaryDirectory() as tmpdir,
+            patch.object(core_config, "CONFIG_FILE", Path(tmpdir) / "config.json"),
+            patch.object(main.dlna_controller, "start", new_callable=AsyncMock),
+            patch.object(main.dlna_controller, "stop", new_callable=AsyncMock),
+            patch.object(main.magnet_engine, "start", new_callable=AsyncMock),
+            patch.object(main.magnet_engine, "stop", new_callable=AsyncMock),
+            patch.object(main.youtube_engine, "start", new_callable=AsyncMock),
+            patch.object(main.youtube_engine, "stop", new_callable=AsyncMock),
+            patch.object(main.proxy_manager, "aclose", new_callable=AsyncMock),
+            TestClient(main.app) as client,
+        ):
+            # Arbitrary website Origin is rejected on /api/logs and /api/config and gets no ACAO header
+            r_logs_evil = client.get("/api/logs", headers={"Origin": evil_origin})
+            self.assertEqual(r_logs_evil.status_code, 403)
+            self.assertNotIn("access-control-allow-origin", r_logs_evil.headers)
+
+            r_cfg_get_evil = client.get("/api/config", headers={"Origin": evil_origin})
+            self.assertEqual(r_cfg_get_evil.status_code, 403)
+            self.assertNotIn("access-control-allow-origin", r_cfg_get_evil.headers)
+
+            r_cfg_post_evil = client.post(
+                "/api/config",
+                json={"ssdp_timeout": 5},
+                headers={"Origin": evil_origin},
+            )
+            self.assertEqual(r_cfg_post_evil.status_code, 403)
+
+            # Same-origin and Chrome extension Origins are allowed (and extension receives CORS header)
+            r_cfg_same = client.get("/api/config", headers={"Origin": "http://testserver"})
+            self.assertEqual(r_cfg_same.status_code, 200)
+
+            r_cfg_ext = client.get("/api/config", headers={"Origin": ext_origin})
+            self.assertEqual(r_cfg_ext.status_code, 200)
+            self.assertEqual(r_cfg_ext.headers.get("access-control-allow-origin"), ext_origin)
+
+    def test_ensure_test_media_falls_back_to_popen_on_selector_loop(self) -> None:
+        import asyncio
+        import subprocess
+        from backend.api import test_media
+
+        popen_cmds: list[list[str]] = []
+
+        class _FakePopen(subprocess.Popen[bytes]):
+            def __init__(self, cmd: list[str], **_kwargs: object) -> None:
+                popen_cmds.append(list(cmd))
+                self.stdout = None
+                self.stderr = None
+                self.returncode = 0
+
+            def poll(self) -> int:
+                return 0
+
+            def communicate(self, input=None, timeout=None):  # type: ignore[override]
+                return b"", b""
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            with (
+                patch.object(test_media, "TEST_MP4", root / "test.mp4"),
+                patch.object(test_media, "TEST_SRT", root / "test.srt"),
+                patch.object(test_media, "TEST_MKV", root / "test.mkv"),
+                patch("backend.api.test_media.shutil.which", return_value="ffmpeg"),
+                patch(
+                    "backend.core.process.asyncio.create_subprocess_exec",
+                    side_effect=NotImplementedError,
+                ),
+                patch("backend.core.process.subprocess.Popen", side_effect=_FakePopen),
+            ):
+                files = asyncio.run(test_media.ensure_test_media(mode="mp4"))
+                self.assertTrue(files["srt"].exists())
+
+        self.assertEqual(len(popen_cmds), 1)
+        self.assertEqual(popen_cmds[0][0], "ffmpeg")
+
 
 if __name__ == "__main__":
     unittest.main()

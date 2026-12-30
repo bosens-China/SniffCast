@@ -118,8 +118,22 @@ def _read_windows_system_proxy() -> tuple[bool, str | None]:
         return False, None
 
 
+def _read_configured_proxy() -> str | None:
+    """Return normalized proxy_url from gateway config if configured."""
+    try:
+        from backend.core.config import config_manager
+
+        return normalize_proxy_server(config_manager.config.proxy_url)
+    except Exception:
+        return None
+
+
 def discover_system_proxy() -> str | None:
-    """Detect the active OS system proxy URL, or None if no system proxy is enabled."""
+    """Return configured proxy_url if set, otherwise detect the active OS system proxy."""
+    configured = _read_configured_proxy()
+    if configured:
+        return configured
+
     if sys.platform == "win32":
         ok, reg_proxy = _read_windows_system_proxy()
         if ok:

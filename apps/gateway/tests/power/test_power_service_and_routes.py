@@ -240,6 +240,34 @@ class PowerRouteTests(unittest.TestCase):
             self.assertEqual(res.status_code, 400)
             self.assertIn("Docker", res.json()["detail"])
 
+    def test_power_routes_reject_cross_origin_website_and_allow_extension(self) -> None:
+        fake_svc = HostPowerService(
+            platform_name="win32",
+            hostname="TEST-PC",
+            in_container=False,
+            which=lambda name: "shutdown.exe" if name == "shutdown" else None,
+            command_runner=AsyncMock(return_value=(0, "")),
+        )
+        evil_headers = {"Origin": "https://evil.example.com"}
+        ext_origin = "chrome-extension://bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+
+        with patch("backend.power.routes.host_power_service", fake_svc):
+            client = TestClient(app)
+            self.assertEqual(client.get("/api/power/status", headers=evil_headers).status_code, 403)
+            self.assertEqual(
+                client.post(
+                    "/api/power/schedule",
+                    json={"action": "shutdown", "delay_seconds": 30},
+                    headers=evil_headers,
+                ).status_code,
+                403,
+            )
+            self.assertEqual(client.post("/api/power/cancel", headers=evil_headers).status_code, 403)
+
+            ok = client.get("/api/power/status", headers={"Origin": ext_origin})
+            self.assertEqual(ok.status_code, 200)
+            self.assertEqual(ok.headers.get("access-control-allow-origin"), ext_origin)
+
 
 if __name__ == "__main__":
     unittest.main()

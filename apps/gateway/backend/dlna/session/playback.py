@@ -222,14 +222,11 @@ class DLNAPlaybackMixin:
         if not force and snap_key == self._last_snapshot_key:
             return
         self._last_snapshot_key = snap_key
-        dead: list[StatusListener] = []
         for listener in list(self._listeners):
             try:
                 await listener(status)
-            except Exception:
-                dead.append(listener)
-        for listener in dead:
-            self._listeners.discard(listener)
+            except Exception as exc:
+                logger.warning("DLNA status listener failed: %s", exc)
 
     async def _poll_loop(self) -> None:
         while True:

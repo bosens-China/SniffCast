@@ -370,6 +370,302 @@ class TestMultiDeviceControllerAndApi(unittest.TestCase):
             dmr_b.async_stop.assert_awaited()
             self.assertEqual(self.client.get("/api/status", params={"device": loc_a}).json()["media"]["title"], "Movie A")
 
+    def test_auto_scan_fast_probe_single_flight_cooldown_and_multi_device_choice(self) -> None:
+        loc_a = "http://192.168.31.231:49152/description.xml"
+        loc_b = "http://192.168.31.232:49152/description.xml"
+        dev_a = _make_device(name="Living Room TV", location=loc_a, udn="uuid:auto-a", ip="192.168.31.231", preferred=True)
+        dev_b = _make_device(name="Bedroom TV", location=loc_b, udn="uuid:auto-b", ip="192.168.31.232")
+        dmr_a = _make_fake_dmr("STOPPED")
+        dmr_b = _make_fake_dmr("STOPPED")
+
+        # 1) Multiple unfamiliar devices under auto=True should NOT blind-select either TV
+        ctrl_multi = DLNAController()
+        events: list[dict] = []
+
+        async def record_devices(payload: dict) -> None:
+            events.append(payload)
+
+        ctrl_multi.add_device_listener(record_devices)
+
+        async def fake_ssdp_multi(cb, **_kwargs):
+            await cb({"location": loc_a})
+            await cb({"location": loc_b})
+
+        async def fake_inspect(loc: str):
+            if loc == loc_a:
+                return dev_a, dmr_a
+            if loc == loc_b:
+                return dev_b, dmr_b
+            return None
+
+        async def _run_multi() -> None:
+            with (
+                patch("backend.dlna.controller.async_search", side_effect=fake_ssdp_multi) as mock_search,
+                patch.object(ctrl_multi, "_inspect_location", side_effect=fake_inspect),
+            ):
+                # Concurrent auto scans merge into a single SSDP run (single-flight)
+                r1, r2 = await asyncio.gather(
+                    ctrl_multi.discover(timeout=1, auto=True),
+                    ctrl_multi.discover(timeout=1, auto=True),
+                )
+                self.assertEqual(len(r1), 2)
+                self.assertEqual(len(r2), 2)
+                self.assertIsNone(ctrl_multi.get_status()["device"])
+                # Single-flight: only one search round (3 SEARCH_TARGETS) ran
+                self.assertEqual(mock_search.await_count, 3)
+                self.assertGreaterEqual(len(events), 1)
+
+        asyncio.run(_run_multi())
+
+        # 2) Known last_device fast-probe activates immediately without waiting for SSDP, and cooldown skips repeat auto-scan
+        storage.state_store.save_last_device(dev_a.to_dict())
+        ctrl_fast = DLNAController()
+
+        async def _run_fast() -> None:
+            with (
+                patch("backend.dlna.controller.async_search", new_callable=AsyncMock) as mock_search,
+                patch.object(ctrl_fast, "_inspect_location", side_effect=fake_inspect),
+                patch.object(ctrl_fast, "_schedule_background_ssdp") as mock_bg,
+            ):
+                found = await ctrl_fast.discover(timeout=1, auto=True)
+                self.assertEqual(len(found), 1)
+                self.assertEqual(ctrl_fast.get_status()["device"]["location"], loc_a)
+                mock_search.assert_not_awaited()
+                mock_bg.assert_called_once()
+
+                # Immediate second auto-scan hits connected cooldown and returns cached list
+                cached = await ctrl_fast.discover(timeout=1, auto=True)
+                self.assertEqual(len(cached), 1)
+                mock_search.assert_not_awaited()
+
+        asyncio.run(_run_fast())
+
+        # 3) API route accepts auto=true query flag
+        with (
+            patch("backend.dlna.controller.async_search", new_callable=AsyncMock),
+            patch.object(self.ctrl, "_inspect_location", side_effect=fake_inspect),
+            patch.object(self.ctrl, "_schedule_background_ssdp"),
+        ):
+            resp = self.client.post("/api/devices/scan?auto=true")
+            self.assertEqual(resp.status_code, 200)
+            self.assertEqual(resp.json()["selected"]["location"], loc_a)
+
+    def test_disconnected_tv_recovers_on_new_port_and_manual_multi_tv_no_blind_select(self) -> None:
+        old_loc = "http://192.168.31.231:16000/description.xml"
+        new_loc = "http://192.168.31.231:17000/description.xml"
+        other_loc = "http://192.168.31.232:49152/description.xml"
+        old_dev = _make_device(name="Living Room TV", location=old_loc, udn="uuid:tv-reboot", ip="192.168.31.231")
+        new_dev = _make_device(name="Living Room TV", location=new_loc, udn="uuid:tv-reboot", ip="192.168.31.231")
+        other_dev = _make_device(name="Bedroom TV", location=other_loc, udn="uuid:tv-other", ip="192.168.31.232")
+
+        ctrl = DLNAController()
+        old_dmr = _make_fake_dmr("STOPPED")
+        new_dmr = _make_fake_dmr("STOPPED")
+        other_dmr = _make_fake_dmr("STOPPED")
+
+        # Simulate previously connected TV that powered off (dmr stays non-None, connected=False)
+        ctrl._devices[old_loc] = old_dev
+        sess = ctrl._ensure_session_entry(old_dev, old_dmr)
+        sess.connected = False
+        ctrl._selected_location = old_loc
+        storage.state_store.save_last_device(old_dev.to_dict())
+
+        device_events: list[dict] = []
+
+        async def _rec_dev(payload: dict) -> None:
+            device_events.append(payload)
+
+        ctrl.add_device_listener(_rec_dev)
+
+        async def fake_ssdp(cb, **_kwargs):
+            await cb({"location": new_loc})
+            await cb({"location": other_loc})
+
+        async def fake_inspect(loc: str):
+            if loc == new_loc:
+                return new_dev, new_dmr
+            if loc == other_loc:
+                return other_dev, other_dmr
+            return None
+
+        async def _run_recover() -> None:
+            with (
+                patch("backend.dlna.controller.async_search", side_effect=fake_ssdp),
+                patch.object(ctrl, "_inspect_location", side_effect=fake_inspect),
+            ):
+                devices = await ctrl.discover(timeout=1, auto=True)
+                self.assertEqual(len(devices), 2)
+                self.assertEqual(ctrl.get_status()["device"]["location"], new_loc)
+                self.assertTrue(ctrl.get_status()["connected"])
+                # R10: _activate_device already broadcast once; no duplicate trailing broadcast
+                self.assertEqual(len(device_events), 1)
+
+        asyncio.run(_run_recover())
+
+        # R5: manual scan (auto=False) with 2 unfamiliar TVs does NOT blind-select either TV
+        storage.state_store.clear_last_device()
+        ctrl_manual = DLNAController()
+        dev_x = _make_device(name="TV X", location=new_loc, udn="uuid:x", ip="192.168.31.231")
+        dev_y = _make_device(name="TV Y", location=other_loc, udn="uuid:y", ip="192.168.31.232")
+
+        async def fake_inspect_unfamiliar(loc: str):
+            if loc == new_loc:
+                return dev_x, _make_fake_dmr("STOPPED")
+            if loc == other_loc:
+                return dev_y, _make_fake_dmr("STOPPED")
+            return None
+
+        async def _run_manual_unfamiliar() -> None:
+            with (
+                patch("backend.dlna.controller.async_search", side_effect=fake_ssdp),
+                patch.object(ctrl_manual, "_inspect_location", side_effect=fake_inspect_unfamiliar),
+            ):
+                found = await ctrl_manual.discover(timeout=1, auto=False)
+                self.assertEqual(len(found), 2)
+                self.assertIsNone(ctrl_manual.get_status()["device"])
+
+        asyncio.run(_run_manual_unfamiliar())
+
+    def test_single_flight_cancellation_concurrent_manual_and_bg_ssdp_preserve_added_tv(self) -> None:
+        loc_a = "http://192.168.31.241:49152/description.xml"
+        loc_b = "http://192.168.31.242:49152/description.xml"
+        dev_a = _make_device(name="TV A", location=loc_a, udn="uuid:sf-a", ip="192.168.31.241")
+        dev_b = _make_device(name="Manual TV B", location=loc_b, udn="uuid:sf-b", ip="192.168.31.242", manual=True)
+
+        async def _run() -> None:
+            # 1) Caller disconnect/cancellation keeps single-flight intact for second caller
+            ctrl = DLNAController()
+            started = asyncio.Event()
+            release = asyncio.Event()
+            ssdp_rounds = 0
+
+            async def gated_ssdp(cb, **_kwargs):
+                nonlocal ssdp_rounds
+                ssdp_rounds += 1
+                started.set()
+                await release.wait()
+                await cb({"location": loc_a})
+
+            async def inspect_a(loc: str):
+                return (dev_a, _make_fake_dmr("STOPPED")) if loc == loc_a else None
+
+            with (
+                patch("backend.dlna.controller.async_search", side_effect=gated_ssdp),
+                patch.object(ctrl, "_inspect_location", side_effect=inspect_a),
+            ):
+                caller1 = asyncio.create_task(ctrl.discover(timeout=1, auto=False))
+                await started.wait()
+                caller1.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await caller1
+                # Underlying task is still alive and tracked
+                self.assertIsNotNone(ctrl._discover_task)
+                caller2 = asyncio.create_task(ctrl.discover(timeout=1, auto=False))
+                release.set()
+                res2 = await caller2
+                self.assertEqual(len(res2), 1)
+                # Only 1 SSDP round (3 SEARCH_TARGETS) ran across both callers
+                self.assertEqual(ssdp_rounds, 3)
+                self.assertIsNone(ctrl._discover_task)
+
+            # 2) Two concurrent manual scans during an auto scan serialize into 1 auto + 1 manual
+            ctrl2 = DLNAController()
+            auto_started = asyncio.Event()
+            auto_release = asyncio.Event()
+            full_runs = 0
+
+            async def fake_run_discover(*, timeout, auto_select, auto):
+                nonlocal full_runs
+                if auto:
+                    auto_started.set()
+                    await auto_release.wait()
+                    return []
+                full_runs += 1
+                await asyncio.sleep(0.02)
+                return [dev_a.to_dict()]
+
+            with patch.object(ctrl2, "_run_discover", side_effect=fake_run_discover):
+                t_auto = asyncio.create_task(ctrl2.discover(timeout=1, auto=True))
+                await auto_started.wait()
+                t_m1 = asyncio.create_task(ctrl2.discover(timeout=1, auto=False))
+                t_m2 = asyncio.create_task(ctrl2.discover(timeout=1, auto=False))
+                await asyncio.sleep(0)
+                auto_release.set()
+                r_auto, r_m1, r_m2 = await asyncio.gather(t_auto, t_m1, t_m2)
+                self.assertEqual(r_auto, [])
+                self.assertEqual(len(r_m1), 1)
+                self.assertEqual(len(r_m2), 1)
+                self.assertEqual(full_runs, 1)
+
+            # 3) Background SSDP merges into self._devices and preserves a mid-scan /api/devices/add TV
+            ctrl3 = DLNAController()
+            bg_started = asyncio.Event()
+            bg_release = asyncio.Event()
+
+            async def bg_ssdp(cb, **_kwargs):
+                bg_started.set()
+                await bg_release.wait()
+                await cb({"location": loc_a})
+
+            async def inspect_ab(loc: str):
+                if loc == loc_a:
+                    return dev_a, _make_fake_dmr("STOPPED")
+                if loc == loc_b:
+                    return dev_b, _make_fake_dmr("STOPPED")
+                return None
+
+            with (
+                patch("backend.dlna.controller.async_search", side_effect=bg_ssdp),
+                patch.object(ctrl3, "_inspect_location", side_effect=inspect_ab),
+            ):
+                ctrl3._schedule_background_ssdp(timeout=1)
+                await bg_started.wait()
+                # User manually adds TV B while background SSDP is in flight
+                await ctrl3.add_device(loc_b)
+                bg_release.set()
+                assert ctrl3._bg_ssdp_task is not None
+                await ctrl3._bg_ssdp_task
+                locs = {d["location"] for d in ctrl3.list_devices()}
+                self.assertEqual(locs, {loc_a, loc_b})
+                self.assertEqual(ctrl3.get_status()["device"]["location"], loc_b)
+
+        asyncio.run(_run())
+
+    def test_listener_exception_does_not_unregister_listeners(self) -> None:
+        ctrl = DLNAController()
+        status_calls = 0
+        device_calls = 0
+
+        async def flaky_status_listener(_payload: dict) -> None:
+            nonlocal status_calls
+            status_calls += 1
+            if status_calls == 1:
+                raise RuntimeError("transient status boom")
+
+        async def flaky_device_listener(_payload: dict) -> None:
+            nonlocal device_calls
+            device_calls += 1
+            if device_calls == 1:
+                raise RuntimeError("transient device boom")
+
+        ctrl.add_listener(flaky_status_listener)
+        ctrl.add_device_listener(flaky_device_listener)
+
+        async def _run() -> None:
+            with self.assertLogs("sniffcast.dlna", level="WARNING") as logs:
+                await ctrl._broadcast_status(force=True)
+                await ctrl._broadcast_status(force=True)
+                await ctrl._broadcast_devices()
+                await ctrl._broadcast_devices()
+            self.assertEqual(status_calls, 2)
+            self.assertEqual(device_calls, 2)
+            self.assertIn(flaky_status_listener, ctrl._listeners)
+            self.assertIn(flaky_device_listener, ctrl._device_listeners)
+            self.assertTrue(any("transient status boom" in line for line in logs.output))
+            self.assertTrue(any("transient device boom" in line for line in logs.output))
+
+        asyncio.run(_run())
+
 
 if __name__ == "__main__":
     unittest.main()

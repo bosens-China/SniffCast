@@ -5,8 +5,9 @@ from __future__ import annotations
 import asyncio
 import shutil
 from pathlib import Path
+from typing import Any
 
-from backend.core.process import CREATE_NO_WINDOW
+from backend.core.process import close_pipes, is_popen, returncode, spawn, terminate
 from backend.core.storage import DATA_DIR
 
 TEST_MEDIA_DIR = DATA_DIR / "test_media"
@@ -32,6 +33,25 @@ SniffCast 嗅投 · 局域网电视联调测试视频
 00:00:20,500 --> 00:00:30,000
 局域网 5GHz Wi-Fi 6 直连推流测试完成 🎉
 """
+
+
+async def _run_ffmpeg(cmd: list[str], label: str) -> None:
+    proc = await spawn(cmd, stdout_pipe=True)
+    try:
+        if is_popen(proc):
+            _, stderr = await asyncio.to_thread(proc.communicate)
+        else:
+            async_proc: Any = proc
+            _, stderr = await async_proc.communicate()
+    except BaseException:
+        await terminate(proc)
+        raise
+    finally:
+        close_pipes(proc)
+
+    if returncode(proc) != 0:
+        err_text = (stderr or b"").decode(errors="ignore")[-400:]
+        raise RuntimeError(f"FFmpeg 生成测试 {label} 失败: {err_text}")
 
 
 async def ensure_test_media(mode: str = "mp4") -> dict[str, Path]:
@@ -72,15 +92,7 @@ async def ensure_test_media(mode: str = "mp4") -> dict[str, Path]:
             "+faststart",
             str(TEST_MP4),
         ]
-        proc = await asyncio.create_subprocess_exec(
-            *cmd,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            creationflags=CREATE_NO_WINDOW,
-        )
-        _, stderr = await proc.communicate()
-        if proc.returncode != 0:
-            raise RuntimeError(f"FFmpeg 生成测试 MP4 失败: {stderr.decode(errors='ignore')[-400:]}")
+        await _run_ffmpeg(cmd, "MP4")
 
     if mode == "mkv_softsub" and (not TEST_MKV.exists() or TEST_MKV.stat().st_size < 10_000):
         cmd = [
@@ -110,14 +122,6 @@ async def ensure_test_media(mode: str = "mp4") -> dict[str, Path]:
             "default",
             str(TEST_MKV),
         ]
-        proc = await asyncio.create_subprocess_exec(
-            *cmd,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            creationflags=CREATE_NO_WINDOW,
-        )
-        _, stderr = await proc.communicate()
-        if proc.returncode != 0:
-            raise RuntimeError(f"FFmpeg 生成测试 MKV 失败: {stderr.decode(errors='ignore')[-400:]}")
+        await _run_ffmpeg(cmd, "MKV")
 
     return {"mp4": TEST_MP4, "srt": TEST_SRT, "mkv": TEST_MKV}
